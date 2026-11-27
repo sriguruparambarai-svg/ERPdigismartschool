@@ -63,6 +63,29 @@ textarea.form-control{font-family:inherit}
 #viewer img{max-width:94vw;max-height:90vh;border-radius:8px}
 .hidden{display:none}
 .vid{max-height:420px;max-width:100%;border-radius:10px;background:#000;display:block}
+/* Schedule & Calendar (Nov 2026) */
+.sched{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;padding:10px;border-radius:10px;background:#FDF8F0;border:1px dashed var(--gold);font-size:13px}
+.sched.on{background:#E6F1FB;border:1px solid #B5D3F0}
+.sched input[type=datetime-local]{width:auto;min-width:200px;padding:6px 8px}
+.st-sched{background:#FFF1D6;color:#8B5E00}
+.cal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.cal-month{font-size:16px;font-weight:700;color:var(--maroon)}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.cal .dow{font-size:11px;font-weight:700;color:var(--text-light);text-align:center;padding:4px 0}
+.cal .day{min-height:86px;background:#fff;border:1px solid var(--border);border-radius:8px;padding:4px;overflow:hidden}
+.cal .day.blank{background:transparent;border:0}
+.cal .day.past{background:#FAF8F5}
+.cal .day.today{border:2px solid var(--maroon)}
+.cal .num{font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:3px}
+.cal-it{font-size:10.5px;line-height:1.3;padding:2px 5px;border-radius:5px;margin-bottom:3px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-it.posted{background:#E8F5EB;color:#2D7A3A}
+.cal-it.sched{background:#FFF1D6;color:#8B5E00}
+.cal-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-top:10px}
+.up-row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer}
+.up-row:last-child{border-bottom:0}
+.up-row .when{min-width:150px;font-weight:600;color:#8B5E00}
+@media (max-width:640px){.cal .day{min-height:58px}.cal-it{font-size:0;padding:0;width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:2px}
+  .cal-it.posted{background:#2D7A3A}.cal-it.sched{background:#C9A84C}}
 </style>
 </head>
 <body>
@@ -89,6 +112,7 @@ textarea.form-control{font-family:inherit}
           <div class="tab full-only" data-tab="photos" onclick="switchTab('photos')">📥 Photos from Teachers <span class="cnt" id="cnt-photos">0</span></div>
           <div class="tab full-only" data-tab="wait" onclick="switchTab('wait')">⏳ Check & Approve <span class="cnt" id="cnt-wait">0</span></div>
           <div class="tab full-only" data-tab="ready" onclick="switchTab('ready')">✅ Ready to Post <span class="cnt" id="cnt-ready">0</span></div>
+          <div class="tab full-only" data-tab="cal" onclick="switchTab('cal')">📅 Calendar</div>
           <div class="tab full-only" data-tab="done" onclick="switchTab('done')">📚 Posted</div>
           <div class="tab full-only" data-tab="settings" onclick="switchTab('settings')">🚫 No-Photo Children & Settings</div>
         </div>
@@ -177,6 +201,24 @@ textarea.form-control{font-family:inherit}
           <div id="ready-list"></div>
         </div>
 
+        <!-- ══ CALENDAR (Nov 2026) ══ -->
+        <div id="tab-cal" class="hidden">
+          <div class="card">
+            <div class="cal-head">
+              <button class="btn btn-secondary btn-sm" onclick="calMove(-1)">‹ Previous</button>
+              <div class="cal-month" id="cal-title"></div>
+              <button class="btn btn-secondary btn-sm" onclick="calMove(1)">Next ›</button>
+            </div>
+            <div class="help" id="cal-sum" style="margin-bottom:10px"></div>
+            <div class="cal" id="cal-grid"></div>
+            <div class="cal-legend"><span>✅ Posted</span><span>🕒 Will post by itself</span><span>Tap a post to open it</span></div>
+          </div>
+          <div class="card mt-3">
+            <div class="card-title">🕒 Coming up</div>
+            <div id="cal-up"></div>
+          </div>
+        </div>
+
         <!-- ══ DONE ══ -->
         <div id="tab-done" class="hidden"><div id="done-list"></div></div>
 
@@ -224,6 +266,16 @@ textarea.form-control{font-family:inherit}
               <canvas id="logo-preview" width="240" height="160" style="border-radius:8px;border:1px solid var(--border);max-width:180px"></canvas>
             </div>
             <div class="help" id="logo-help" style="margin-top:6px">A small logo is added to every photo when it is posted, shared or downloaded. The photos saved in ERP stay as they were. You can untick it for one post (e.g. a banner that already has the logo).</div>
+            <div class="lbl">Usual posting time</div>
+            <select id="s-ptime" class="form-control" style="max-width:260px">
+              <option value="07:00">7:00 AM</option><option value="08:00">8:00 AM</option>
+              <option value="12:30">12:30 PM</option><option value="13:00">1:00 PM</option>
+              <option value="17:00">5:00 PM</option><option value="18:00">6:00 PM</option>
+              <option value="18:30">6:30 PM</option><option value="19:00">7:00 PM</option>
+              <option value="19:30">7:30 PM</option><option value="20:00">8:00 PM</option>
+              <option value="20:30">8:30 PM</option><option value="21:00">9:00 PM</option>
+            </select>
+            <div class="help" style="margin-top:6px">Each approved post gets this time filled in for <b>🕒 Schedule</b> — one post a day, on the next free day. Parents look at their phones most in the evening, so 7 PM suits most schools. You can still change the time for any post.</div>
             <div class="lbl">Keep class videos after posting</div>
             <select id="s-vkeep" class="form-control" style="max-width:260px">
               <option value="3">3 days</option>
@@ -285,8 +337,9 @@ async function call(action, extra) {
 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  ['new','festival','daily','mine','photos','wait','ready','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
+  ['new','festival','daily','mine','photos','wait','ready','cal','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
   if (name === 'settings') loadStudents();
+  if (name === 'cal') renderCalendar();
   if (name === 'festival' && window.FW) FW.open();
   if (name === 'daily' && window.DP) DP.open();
 }
@@ -563,11 +616,12 @@ function strip(p) {
   return '<div class="strip">' + (p.photos || []).map(u => '<img loading="lazy" src="' + esc(u) + '" onclick="view(\'' + esc(u) + '\')" alt="">').join('') + '</div>';
 }
 function head(p) {
-  const st = { photos:'Photos sent — not written yet', draft:'Waiting for approval', approved:'Approved — ready to post', posted:'Posted', rejected:'Not approved' }[p.status] || p.status;
+  const st = (p.status === 'approved' && p.scheduled_at) ? '🕒 Scheduled · ' + niceWhen(new Date(p.scheduled_at))
+    : ({ photos:'Photos sent — not written yet', draft:'Waiting for approval', approved:'Approved — ready to post', posted:'Posted', rejected:'Not approved' }[p.status] || p.status);
   return '<div class="post-head"><div><div class="post-title">' + (p.own_video ? '🎥 ' : '') + esc(p.title || p.class_name) + '</div>'
     + '<div class="post-meta">' + esc(p.class_name) + ' · by ' + esc(p.created_by || '') + ' · ' + esc(niceTime(p.created_at))
     + (p.posted_at ? ' · posted ' + esc(niceTime(p.posted_at)) : '') + '</div></div>'
-    + '<span class="pill st-' + esc(p.status) + '">' + esc(st) + '</span></div>';
+    + '<span class="pill st-' + esc(p.status === 'approved' && p.scheduled_at ? 'sched' : p.status) + '">' + esc(st) + '</span></div>';
 }
 
 function draftCard(p) {
@@ -590,7 +644,7 @@ function draftCard(p) {
 
 function readyCard(p) {
   const canFull = level === 'full';
-  return '<div class="post">' + head(p) + strip(p)
+  return '<div class="post" id="rpost-' + esc(p.id) + '">' + head(p) + strip(p)
     + '<div class="caption-view">' + esc(fullText(p)) + '</div>'
     + (p.publish_error ? '<div class="ai-warn" style="margin-top:10px">Last try: ' + esc(p.publish_error) + '</div>' : '')
     + (p.fb_post_id ? '<div class="help" style="margin-top:8px">✓ Already on Facebook — Post now will send only to Instagram.</div>' : '')
@@ -598,10 +652,10 @@ function readyCard(p) {
     + (logoUrl && !p.own_video ? '<label class="tick" id="lgrow-' + esc(p.id) + '" style="margin-top:10px;font-weight:500' + (styleOf(p.id) === 'photos' ? '' : ';display:none') + '"><input type="checkbox" id="lg-' + esc(p.id) + '"'
         + (settings.logo_corner !== 'off' && p.class_name !== 'Festival Wishes' && p.class_name !== 'Daily Posters' ? ' checked' : '') + ' onchange="outCache[\'' + esc(p.id) + '\']=null"> 🏫 Add school logo to the photos</label>' : '')
     + (canFull && meta.connected ? '<div class="actions" style="align-items:center;padding:10px;background:#E6F1FB;border-radius:10px">'
-        + '<button class="btn btn-primary btn-sm" onclick="publishPost(\'' + esc(p.id) + '\')">🚀 Post now</button>'
+        + '<button class="btn btn-primary btn-sm" onclick="publishPost(\'' + esc(p.id) + '\')">🚀 Post now' + (p.scheduled_at ? ' instead' : '') + '</button>'
         + (p.fb_post_id ? '' : '<label class="tick" style="margin:0;font-weight:500"><input type="checkbox" id="fb-' + esc(p.id) + '" checked> Facebook</label>')
         + (meta.has_ig && !p.ig_media_id ? '<label class="tick" style="margin:0;font-weight:500"><input type="checkbox" id="ig-' + esc(p.id) + '" checked> Instagram</label>' : '')
-        + '</div>' : '')
+        + '</div>' + schedBox(p) : '')
     + '<div class="actions">'
     +   '<button class="btn btn-gold btn-sm" onclick="sharePost(\'' + esc(p.id) + '\')">📤 Share (phone)</button>'
     +   (canFull ? '<button class="btn btn-sm btn-wa" onclick="sendToWhatsApp(\'' + esc(p.id) + '\')">📲 Send to my WhatsApp</button>' : '')
@@ -615,7 +669,7 @@ function readyCard(p) {
 }
 
 function doneCard(p) {
-  return '<div class="post">' + head(p) + strip(p) + '<div class="caption-view">' + esc(fullText(p)) + '</div>'
+  return '<div class="post" id="dpost-' + esc(p.id) + '">' + head(p) + strip(p) + '<div class="caption-view">' + esc(fullText(p)) + '</div>'
     + '<div class="actions"><button class="btn btn-secondary btn-sm" onclick="copyText(\'' + esc(p.id) + '\')">📋 Copy text again</button>'
     + (p.sent_gallery || p.photos_removed || p.own_video ? '' : '<button class="btn btn-secondary btn-sm" onclick="toGallery(\'' + esc(p.id) + '\')">📸 Send to Parent Gallery</button>')
     + (level === 'full' ? '<button class="btn btn-danger btn-sm" onclick="removePost(\'' + esc(p.id) + '\')">🗑 Delete</button>' : '')
@@ -663,7 +717,8 @@ function renderPosts() {
   document.getElementById('mine-list').innerHTML = mine.length ? mine.map(mineCard).join('')
     : '<div class="empty-state" style="padding:30px"><p>You have not sent any photos yet.</p></div>';
   const wait = posts.filter(p => p.status === 'draft' || p.status === 'rejected');
-  const ready = posts.filter(p => p.status === 'approved');
+  const ready = posts.filter(p => p.status === 'approved')
+    .sort((a, b) => (a.scheduled_at ? Date.parse(a.scheduled_at) : 9e15) - (b.scheduled_at ? Date.parse(b.scheduled_at) : 9e15));
   const done = posts.filter(p => p.status === 'posted');
   document.getElementById('cnt-wait').textContent = wait.length;
   document.getElementById('cnt-ready').textContent = ready.length;
@@ -674,6 +729,8 @@ function renderPosts() {
   document.getElementById('wait-list').innerHTML = wait.length ? wait.map(draftCard).join('') : empty('Nothing waiting. Make a new post from the "New Post" tab.');
   document.getElementById('ready-list').innerHTML = ready.length ? ready.map(readyCard).join('') : empty('No approved posts waiting to go out.');
   document.getElementById('done-list').innerHTML = done.length ? done.map(doneCard).join('') : empty('Nothing posted yet.');
+  const cal = document.getElementById('tab-cal');
+  if (cal && !cal.classList.contains('hidden')) renderCalendar();
 }
 
 function postById(id) { return posts.find(p => p.id === id); }
@@ -854,7 +911,8 @@ async function saveSettings() {
       hashtags: document.getElementById('s-tags').value,
       language: document.getElementById('s-lang').value,
       logo_corner: document.getElementById('s-logo').value,
-      video_keep_days: Number(document.getElementById('s-vkeep').value)
+      video_keep_days: Number(document.getElementById('s-vkeep').value),
+      post_time: document.getElementById('s-ptime').value
     });
     settings = res.settings;
     hideLoading();
@@ -902,7 +960,8 @@ function renderMetaHelp() {
   const el = document.getElementById('ready-help-meta');
   if (!el) return;
   el.innerHTML = meta.connected
-    ? '🚀 <b>Post now</b> sends the post straight to ' + esc(meta.page_name) + (meta.has_ig ? ' and Instagram @' + esc(meta.ig_username) : '') + '.'
+    ? '🚀 <b>Post now</b> sends the post straight to ' + esc(meta.page_name) + (meta.has_ig ? ' and Instagram @' + esc(meta.ig_username) : '') + '. '
+      + 'Or tap <b>🕒 Schedule</b> — the post goes out by itself at that time, even if this page is closed.'
     : (level === 'full' ? 'Tip: connect Facebook & Instagram in the <b>Settings</b> tab to post with one tap.' : '');
 }
 async function connectMeta() {
@@ -1131,15 +1190,19 @@ function closePreview() {
   document.getElementById('pv').style.display = 'none';
 }
 
-async function publishPost(id) {
+// at = a Date → the same files are made now and saved, and the post goes out by itself at that time
+async function publishPost(id, at) {
   const p = postById(id);
   const fbBox = document.getElementById('fb-' + id), igBox = document.getElementById('ig-' + id);
   const toFb = !p.fb_post_id && !!(fbBox && fbBox.checked);
   const toIg = !!(igBox && igBox.checked);
   if (!toFb && !toIg) { showToast('⚠️ Tick Facebook and/or Instagram.', 'error'); return; }
-  if (!confirmAction('Post this now to ' + [toFb && 'Facebook', toIg && 'Instagram'].filter(Boolean).join(' and ') + '? Everyone will be able to see it.')) return;
+  const where = [toFb && 'Facebook', toIg && 'Instagram'].filter(Boolean).join(' and ');
+  if (!confirmAction(at ? 'Schedule this post for ' + niceWhen(at) + '? It will go to ' + where + ' by itself at that time.'
+                        : 'Post this now to ' + where + '? Everyone will be able to see it.')) return;
+  const sendPublish = (pid, extra) => at ? sendSchedule(pid, extra, at) : sendPublishNow(pid, extra);
   const st = styleOf(id);
-  if (st === 'reel') return publishReel(p, toFb, toIg);
+  if (st === 'reel') return publishReel(p, toFb, toIg, at);
   if (st === 'video') {
     if (p.video_removed) { showToast('⚠️ This video was deleted after the keep-time set in Settings.', 'error'); return; }
     return sendPublish(id, { to_fb: toFb, to_ig: toIg, video_url: p.own_video });
@@ -1224,7 +1287,7 @@ async function sendToWhatsApp(id) {
   }
 }
 
-async function sendPublish(id, extra) {
+async function sendPublishNow(id, extra) {
   showLoading('Posting… (up to a minute)');
   let d;
   try { d = await metaCall('publish', Object.assign({ id }, extra)); }
@@ -1249,7 +1312,7 @@ async function sendPublish(id, extra) {
   await loadPosts();
 }
 
-async function publishReel(p, toFb, toIg) {
+async function publishReel(p, toFb, toIg, at) {
   try {
     const sup = await SD.reelSupport(!!musicSource(p.id));
     if (!sup.ok) throw new Error(sup.reason);
@@ -1258,8 +1321,138 @@ async function publishReel(p, toFb, toIg) {
     const u = await call('video_url');
     const r = await fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'x-upsert': 'true' }, body: out.blob });
     if (!r.ok) throw new Error('Could not upload the Reel (' + r.status + '): ' + (await r.text()).slice(0, 120));
-    return sendPublish(p.id, { to_fb: toFb, to_ig: toIg, video_url: u.public_url });
+    const extra = { to_fb: toFb, to_ig: toIg, video_url: u.public_url };
+    return at ? sendSchedule(p.id, extra, at) : sendPublishNow(p.id, extra);
   } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+
+// ══ Schedule posts for later (Nov 2026) ══
+function fmtClock(hm) {
+  const [h, m] = String(hm || '19:00').split(':').map(Number);
+  return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM');
+}
+function niceWhen(d) {
+  try {
+    const t = new Date(), tm = new Date(); tm.setDate(t.getDate() + 1);
+    const time = d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+    if (d.toDateString() === t.toDateString()) return 'today, ' + time;
+    if (d.toDateString() === tm.toDateString()) return 'tomorrow, ' + time;
+    return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + time;
+  } catch (e) { return ''; }
+}
+function dayKey(d) { return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
+function localInput(d) {
+  const z = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes());
+}
+// The school's usual time on the next free day (one post a day), at least 20 minutes from now
+function suggestTime(skipId) {
+  const [h, m] = String(settings.post_time || '19:00').split(':').map(Number);
+  const busy = new Set();
+  posts.forEach(x => {
+    if (x.id === skipId) return;
+    if (x.status === 'approved' && x.scheduled_at) busy.add(dayKey(new Date(x.scheduled_at)));
+    if (x.status === 'posted' && x.posted_at) busy.add(dayKey(new Date(x.posted_at)));
+  });
+  const c = new Date(); c.setHours(h, m, 0, 0);
+  if (c.getTime() < Date.now() + 20 * 60000) c.setDate(c.getDate() + 1);
+  for (let i = 0; i < 60 && busy.has(dayKey(c)); i++) c.setDate(c.getDate() + 1);
+  return c;
+}
+function schedBox(p) {
+  if (level !== 'full') return '';
+  const id = esc(p.id), now = localInput(new Date());
+  if (p.scheduled_at) {
+    const at = new Date(p.scheduled_at), pl = p.sched_plan || {};
+    const where = [pl.to_fb && 'Facebook', pl.to_ig && 'Instagram'].filter(Boolean).join(' and ') || 'Facebook';
+    return '<div class="sched on"><span>🕒 <b>Will post by itself ' + esc(niceWhen(at)) + '</b> to ' + esc(where) + '.</span>'
+      + '<input type="datetime-local" class="form-control" id="at-' + id + '" min="' + now + '" value="' + localInput(at) + '">'
+      + '<button class="btn btn-secondary btn-sm" onclick="changeTime(\'' + id + '\')">✏️ Change time</button>'
+      + '<button class="btn btn-secondary btn-sm" onclick="cancelSchedule(\'' + id + '\')">✗ Cancel schedule</button></div>';
+  }
+  return '<div class="sched"><span>🕒 Or let it post by itself at</span>'
+    + '<input type="datetime-local" class="form-control" id="at-' + id + '" min="' + now + '" value="' + localInput(suggestTime(p.id)) + '">'
+    + '<button class="btn btn-gold btn-sm" onclick="schedulePost(\'' + id + '\')">🕒 Schedule</button></div>';
+}
+function pickedTime(id) {
+  const v = (document.getElementById('at-' + id) || {}).value;
+  const d = v ? new Date(v) : null;
+  if (!d || isNaN(d.getTime())) { showToast('⚠️ Choose a date and time.', 'error'); return null; }
+  if (d.getTime() < Date.now() + 60000) { showToast('⚠️ That time has already passed. Choose a later time, or press Post now.', 'error'); return null; }
+  return d;
+}
+async function schedulePost(id) {
+  const at = pickedTime(id);
+  if (at) await publishPost(id, at);
+}
+async function sendSchedule(id, extra, at) {
+  showLoading('Saving the schedule…');
+  try {
+    await metaCall('schedule', Object.assign({ id, at: at.toISOString() }, extra));
+    hideLoading();
+    showToast('🕒 Scheduled for ' + niceWhen(at) + '. It will post by itself — nothing more to do.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  await loadPosts();
+}
+async function changeTime(id) {
+  const at = pickedTime(id);
+  if (!at) return;
+  try { showLoading('Saving…'); await metaCall('reschedule', { id, at: at.toISOString() }); hideLoading(); showToast('🕒 Moved to ' + niceWhen(at) + '.', 'success'); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  await loadPosts();
+}
+async function cancelSchedule(id) {
+  if (!confirmAction('Cancel the schedule? The post stays in "Ready to Post".')) return;
+  try { showLoading('Saving…'); await metaCall('unschedule', { id }); hideLoading(); showToast('Schedule cancelled.', 'success'); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  await loadPosts();
+}
+
+// ── Calendar ──
+let calMonth = null;
+function calMove(n) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + n, 1); renderCalendar(); }
+function openPost(id, tab) {
+  switchTab(tab);
+  const el = document.getElementById((tab === 'ready' ? 'rpost-' : 'dpost-') + id);
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); el.style.boxShadow = '0 0 0 3px var(--gold)'; setTimeout(() => { el.style.boxShadow = ''; }, 2500); }
+}
+function renderCalendar() {
+  if (!calMonth) { const d = new Date(); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); }
+  const y = calMonth.getFullYear(), m = calMonth.getMonth();
+  const byDay = {};
+  const add = (d, kind, p) => { const k = dayKey(d); (byDay[k] = byDay[k] || []).push({ d, kind, p }); };
+  posts.forEach(p => {
+    if (p.status === 'posted' && p.posted_at) add(new Date(p.posted_at), 'posted', p);
+    else if (p.status === 'approved' && p.scheduled_at) add(new Date(p.scheduled_at), 'sched', p);
+  });
+  document.getElementById('cal-title').textContent = calMonth.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  const days = new Date(y, m + 1, 0).getDate(), first = new Date(y, m, 1).getDay();
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let html = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => '<div class="dow">' + d + '</div>').join('');
+  for (let i = 0; i < first; i++) html += '<div class="day blank"></div>';
+  let nPosted = 0, nSched = 0, nEmpty = 0;
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(y, m, d);
+    const list = (byDay[dayKey(date)] || []).sort((a, b) => a.d - b.d);
+    nPosted += list.filter(x => x.kind === 'posted').length; nSched += list.filter(x => x.kind === 'sched').length;
+    if (!list.length && date >= today) nEmpty++;
+    const cls = 'day' + (date.getTime() === today.getTime() ? ' today' : date < today ? ' past' : '');
+    html += '<div class="' + cls + '"><div class="num">' + d + '</div>' + list.map(x => {
+      const t = x.d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
+      const name = x.p.title || x.p.class_name || 'Post';
+      return '<div class="cal-it ' + x.kind + '" title="' + esc(t + ' · ' + name) + '" onclick="openPost(\'' + esc(x.p.id) + '\',\'' + (x.kind === 'posted' ? 'done' : 'ready') + '\')">'
+        + (x.kind === 'posted' ? '✅ ' : '🕒 ') + esc(t + ' ' + name) + '</div>';
+    }).join('') + '</div>';
+  }
+  document.getElementById('cal-grid').innerHTML = html;
+  const noTime = posts.filter(p => p.status === 'approved' && !p.scheduled_at).length;
+  document.getElementById('cal-sum').innerHTML = '<b>' + nPosted + '</b> posted · <b>' + nSched + '</b> will post by itself'
+    + (nEmpty ? ' · <b>' + nEmpty + '</b> day(s) ahead with nothing planned' : '')
+    + (noTime ? ' · <a href="#" onclick="switchTab(\'ready\');return false">' + noTime + ' approved post(s) have no time yet →</a>' : '');
+  const up = posts.filter(p => p.status === 'approved' && p.scheduled_at).sort((a, b) => Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at));
+  document.getElementById('cal-up').innerHTML = up.length ? up.map(p => '<div class="up-row" onclick="openPost(\'' + esc(p.id) + '\',\'ready\')"><span class="when">🕒 '
+      + esc(niceWhen(new Date(p.scheduled_at))) + '</span><span>' + esc(p.title || p.class_name || 'Post') + '</span></div>').join('')
+    : '<div class="help">Nothing scheduled. In <b>Ready to Post</b>, tap <b>🕒 Schedule</b> on an approved post.</div>';
 }
 
 // ── Start ──
@@ -1299,6 +1492,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('s-lang').value = settings.language || 'both';
   document.getElementById('s-logo').value = settings.logo_corner || 'br';
   document.getElementById('s-vkeep').value = String(settings.video_keep_days || 7);
+  if (settings.post_time) {
+    const pt = document.getElementById('s-ptime');
+    if (![].some.call(pt.options, o => o.value === settings.post_time)) pt.add(new Option(fmtClock(settings.post_time), settings.post_time));
+    pt.value = settings.post_time;
+  } else document.getElementById('s-ptime').value = '19:00';
   showLogoPreview();
   renderNoPhotoBox();
   // Student names are needed for the "No photos" warning on new posts

@@ -24,7 +24,7 @@
 //   approve   { id } | reject { id, note } | posted { id } | gallery_done { id }
 //   remove    { id }                               → deletes the post and its photos
 //   students  {}                                   → active students for the no-photo list
-//   save_settings { no_photo_ids[], footer_line, hashtags, language, video_keep_days? }
+//   save_settings { no_photo_ids[], footer_line, hashtags, language, video_keep_days?, post_time? }
 //   cleanup   { cron_secret }                      → photos of finished posts after 90 days
 //   video_cleanup { cron_secret }                  → class videos, N days after posting (school's choice,
 //             1 week by default); videos never posted go after 30 days (or N, if longer)
@@ -213,7 +213,8 @@ async function getSettings(sid) {
     language: s.language || 'both',
     logo_corner: ['off', 'br', 'bl', 'tr', 'tl'].indexOf(s.logo_corner) !== -1 ? s.logo_corner : 'br',
     owner_whatsapp: s.owner_whatsapp || '',
-    video_keep_days: KEEP_DAYS.indexOf(Number(s.video_keep_days)) !== -1 ? Number(s.video_keep_days) : 7
+    video_keep_days: KEEP_DAYS.indexOf(Number(s.video_keep_days)) !== -1 ? Number(s.video_keep_days) : 7,
+    post_time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s.post_time || '')) ? s.post_time : '19:00'   // usual posting time (India)
   };
 }
 
@@ -394,6 +395,8 @@ module.exports = async (req, res) => {
       const now = new Date().toISOString();
       const patchAndReturn = async (patch) => {
         patch.updated_at = now;
+        // Approving again, sending back or marking posted by hand ends any schedule (Nov 2026)
+        if (['approve', 'reject', 'posted'].indexOf(action) !== -1 && 'scheduled_at' in post) { patch.scheduled_at = null; patch.sched_plan = null; }
         const saved = ((await sb('PATCH', one, patch)) || [])[0];
         return res.status(200).json({ ok: true, row: saved || null });
       };
@@ -459,6 +462,7 @@ module.exports = async (req, res) => {
         hashtags: str(body.hashtags, 300), language: lang, updated_at: new Date().toISOString()
       };
       if (['off', 'br', 'bl', 'tr', 'tl'].indexOf(body.logo_corner) !== -1) row.logo_corner = body.logo_corner;
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.post_time || ''))) row.post_time = body.post_time;
       if (body.video_keep_days !== undefined && KEEP_DAYS.indexOf(Number(body.video_keep_days)) !== -1) row.video_keep_days = Number(body.video_keep_days);
       if (body.owner_whatsapp !== undefined) {
         let d = String(body.owner_whatsapp || '').replace(/\D/g, '');
