@@ -587,7 +587,8 @@
     built = true;
     st.fest = guessFestival(new Date());
     box.innerHTML =
-      '<div id="fw-ready" class="card hidden" style="margin-bottom:16px"></div>'
+      '<div id="fw-coming" class="card hidden" style="margin-bottom:16px"></div>'
+      + '<div id="fw-ready" class="card hidden" style="margin-bottom:16px"></div>'
       + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start">'
       + '<div class="card">'
       +   '<div class="card-title">🪔 Festival Wishes poster</div>'
@@ -635,6 +636,7 @@
       +   '<div class="help" id="fw-note" style="margin-top:8px"></div>'
       +   '<div class="actions" style="justify-content:center">'
       +     '<button class="btn btn-gold btn-sm" id="fw-share">📤 Share to WhatsApp</button>'
+      +     '<button class="btn btn-primary btn-sm hidden" id="fw-sched">🕒 Post by itself on the day</button>'
       +     '<button class="btn btn-primary btn-sm" id="fw-add">✅ Add to Ready to Post</button>'
       +     '<button class="btn btn-secondary btn-sm" id="fw-dl">⬇ Download</button>'
       +   '</div>'
@@ -653,6 +655,7 @@
     $('fw-psave').onclick = () => savePerson();
     $('fw-pdel').onclick = () => removePerson();
     $('fw-add').onclick = () => addToReady();
+    $('fw-sched').onclick = () => { const at = festAt(st.fest); if (at) addToReady(at); };
     $('fw-share').onclick = () => share();
     $('fw-dl').onclick = () => download();
     loadPerson();
@@ -906,19 +909,20 @@
       if (st.withPerson && !st.personImg) notes.push('Add the correspondent / principal photo to show it.');
       if (st.pic === 'own' && !st.own) notes.push('Choose your picture above.');
       $('fw-note').textContent = notes.join(' ');
+      updSched();
     }, 120);
   }
   function setButtons() {
-    ['fw-add', 'fw-share', 'fw-dl', 'fw-next'].forEach(id => { const b = $(id); if (b) b.disabled = busy; });
+    ['fw-add', 'fw-sched', 'fw-share', 'fw-dl', 'fw-next'].forEach(id => { const b = $(id); if (b) b.disabled = busy; });
   }
   function fileName() {
     const n = String(cfg.school.name || 'school').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
     return n + '-' + st.fest + (st.size === 'status' ? '-status' : '') + '.jpg';
   }
-  async function finalPoster() {
+  async function finalPoster(size) {
     await fontsReady();
     const c = document.createElement('canvas');
-    drawPoster(c, currentState(await getLogo()));
+    drawPoster(c, Object.assign(currentState(await getLogo()), size ? { size } : {}));
     try { return toJpeg(c); }
     catch (e) { throw new Error('Could not make the picture (one of the pictures did not allow it). Please choose the picture again.'); }
   }
@@ -942,31 +946,100 @@
     } catch (e) { if (e && e.name !== 'AbortError') toast('⚠️ ' + e.message, 'error'); }
   }
   function tagOf(s) { const t = String(s || '').replace(/[^A-Za-z0-9]/g, ''); return t ? '#' + t : ''; }
-  async function addToReady() {
+  // at = a Date → the poster also goes on the schedule and posts by itself on the festival day (Nov 2026)
+  async function addToReady(at) {
     if (busy) return;
     if (!st.ta && !st.en) { toast('⚠️ Please type the wishes first.', 'error'); return; }
+    if (at && st.design === 'ai' && !st.art) { toast('⚠️ Please wait until the poster is ready.', 'error'); return; }
+    if (at && !window.confirm('Save this poster and let it post by itself ' + SP.niceWhen(at) + ' to Facebook and Instagram?')) return;
     busy = true; setButtons();
     try {
       if (typeof showLoading === 'function') showLoading('Saving the poster…');
-      const d = await finalPoster();
+      const d = await finalPoster(at ? 'post' : '');        // Facebook / Instagram need the post size, not WhatsApp Status
       const f = festOf(st.fest);
       const school = cfg.school.name || '';
       const en = [st.en ? st.en + '! 🪔' : '', st.msg, '— ' + (st.from || 'All of us') + (school ? ', ' + school : '')].filter(Boolean).join('\n');
-      await call('post', {
+      const saved = await call('post', {
         data_url: d,
         title: (f.key === 'other' ? (st.en || 'Festival') : f.name) + ' wishes',
         caption_en: en, caption_ta: st.ta,
         hashtags: [tagOf(st.en), tagOf(school), tagOf(cfg.school.city)].filter(Boolean).join(' ')
       });
-      if (typeof hideLoading === 'function') hideLoading();
-      toast('✓ Added to "Ready to Post".');
-      if (typeof loadPosts === 'function') await loadPosts();
-      if (typeof switchTab === 'function') switchTab('ready');
+      if (at && saved.row) {
+        try { await SP.schedule(saved.row.id, at); }
+        catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message + ' You can press 🕒 Schedule there.'); }
+        if (typeof hideLoading === 'function') hideLoading();
+        toast('🕒 Done. The ' + f.name + ' poster will post by itself ' + SP.niceWhen(at) + '.');
+        if (typeof loadPosts === 'function') await loadPosts();
+        renderComing();
+      } else {
+        if (typeof hideLoading === 'function') hideLoading();
+        toast('✓ Added to "Ready to Post".');
+        if (typeof loadPosts === 'function') await loadPosts();
+        if (typeof switchTab === 'function') switchTab('ready');
+      }
     } catch (e) {
       if (typeof hideLoading === 'function') hideLoading();
       toast('⚠️ ' + e.message, 'error');
+      if (typeof loadPosts === 'function') loadPosts().then(renderComing).catch(() => {});
     }
     busy = false; setButtons();
+  }
+
+  // ── Coming festivals: make the poster ahead, it posts by itself at 7 AM on the day (Nov 2026) ──
+  const FEST_HOUR = 7;
+  let coming = [];
+  function canSchedule() { return !!(window.SP && SP.canSchedule()); }
+  function festAt(key) {
+    if (!canSchedule()) return null;
+    const e = coming.find(x => x.key === key); if (!e) return null;
+    const p = e.date.split('-').map(Number);
+    const at = new Date(p[0], p[1] - 1, p[2], FEST_HOUR, 0, 0, 0);
+    if (at.getTime() > Date.now() + 20 * 60000) return at;
+    const now = new Date();
+    if (now.toDateString() !== at.toDateString() || now.getHours() >= 21) return null;   // the day is over
+    const soon = new Date(Date.now() + 30 * 60000); soon.setMinutes(Math.ceil(soon.getMinutes() / 5) * 5, 0, 0);
+    return soon;                                                                            // festival is today: in 30 minutes
+  }
+  function updSched() {
+    const b = $('fw-sched'); if (!b) return;
+    const at = festAt(st.fest);
+    b.classList.toggle('hidden', !at);
+    if (at) b.textContent = '🕒 Post by itself ' + SP.niceWhen(at);
+  }
+  function festPost(f, date) {
+    const day = new Date(date + 'T00:00:00').getTime();
+    return (window.SP ? SP.posts() : []).find(p => p.title === f.name + ' wishes' && (
+      (p.status === 'approved' && p.scheduled_at && Math.abs(Date.parse(p.scheduled_at) - day) < 2 * 86400000)
+      || (p.status === 'posted' && p.posted_at && Math.abs(Date.parse(p.posted_at) - day) < 3 * 86400000)));
+  }
+  async function loadComing() {
+    if (!canSchedule()) return;
+    try { coming = (await call('upcoming')).list || []; } catch (e) { coming = []; }
+    renderComing(); updSched();
+  }
+  function renderComing() {
+    const box = $('fw-coming'); if (!box) return;
+    const list = coming.filter(x => FESTIVALS.find(f => f.key === x.key)).slice(0, 6);
+    if (!canSchedule() || !list.length) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="card-title">🗓 Coming festivals — let them post by themselves</div>'
+      + '<div class="help" style="margin:4px 0 10px">Tap <b>Prepare</b>, check the poster, then press <b>🕒 Post by itself</b>. It goes to Facebook and Instagram at 7 AM on the festival day — nothing more to do.</div>'
+      + list.map(x => {
+        const f = festOf(x.key), p = festPost(f, x.date);
+        const d = new Date(x.date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+        const state = !p ? '<button class="btn btn-secondary btn-sm" data-fw-prep="' + esc(x.key) + '">Prepare ›</button>'
+          : p.status === 'posted' ? '<span style="color:#1E7B34;font-weight:600;font-size:13px">✓ Posted</span>'
+          : '<span style="color:#8B5E00;font-weight:600;font-size:13px">🕒 Will post ' + esc(SP.niceWhen(new Date(p.scheduled_at))) + '</span>';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)">'
+          + '<div><b>' + esc(f.name) + '</b><div class="help">' + esc(d) + '</div></div>' + state + '</div>';
+      }).join('');
+    box.onclick = e => {
+      const b = e.target.closest('button[data-fw-prep]'); if (!b || busy) return;
+      const sel = $('fw-fest'); sel.value = b.dataset.fwPrep;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const cv = $('fw-canvas'); if (cv) cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
   }
 
   window.FW = {
@@ -982,7 +1055,8 @@
       }, 0);
     },
     async open() {
-      if (!built) { build(); redraw(); await loadToday(); if (st.pic === 'ai') await loadArt(); }
+      if (!built) { build(); redraw(); loadComing(); await loadToday(); if (st.pic === 'ai') await loadArt(); }
+      else renderComing();
       redraw();
     }
   };

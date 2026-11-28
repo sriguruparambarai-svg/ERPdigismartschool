@@ -16,6 +16,8 @@
 //   today    {}  → today's (or tomorrow's) festival from the calendar + its ready pictures
 //   compose  { festival, variant, en, with_person, pose } → this school's whole AI poster (see makePoster)
 //            pose: auto | vanakkam | smile | heart | formal | majestic | folded
+//   upcoming {} → { ok, list: [{ key, date }] }  festivals in the next 60 days (Nov 2026: so the
+//            principal can make a festival's poster ahead and let it post by itself on the day)
 //   GET (Vercel scheduler, nightly) → makes tomorrow's festival pictures ahead of time
 //      Saves the finished poster as an approved post, so it appears in "Ready to Post"
 //      (Facebook / Instagram / WhatsApp / Parent Gallery all work from there).
@@ -493,6 +495,17 @@ module.exports = async (req, res) => {
       // this school's own AI posters come first
       try { ready = (await readyPosters(sid, sch.name, f.key, true)).concat(await readyPosters(sid, sch.name, f.key, false), ready); } catch (e) {}
       return res.status(200).json({ ok: true, festival: f.key, date: f.date, when: f.when, ready });
+    }
+
+    // ── Festivals coming in the next 60 days (a 2-day festival is listed on its first day) ──
+    if (action === 'upcoming') {
+      const list = []; let last = '';
+      for (let i = 0; i <= 60; i++) {
+        const d = istDate(i), k = festivalOnDay(d);
+        if (k && k !== last) list.push({ key: k, date: d });
+        last = k || '';
+      }
+      return res.status(200).json({ ok: true, list });
     }
 
     // ── The AI poster for this school ──

@@ -782,7 +782,8 @@
     return '<div class="card" style="margin-bottom:16px">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
       +   '<div class="card-title">📅 This week\'s posters</div>'
-      +   '<button class="btn btn-secondary btn-sm hidden" id="dp-wk-again">🔄 Make a fresh set</button></div>'
+      +   '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm hidden" id="dp-wk-all">✅ Approve all — they post by themselves</button>'
+      +   '<button class="btn btn-secondary btn-sm hidden" id="dp-wk-again">🔄 Make a fresh set</button></div></div>'
       + '<div class="help" id="dp-wk-status" style="margin-top:6px">Loading…</div>'
       + '<div id="dp-wk-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:12px"></div>'
       + '</div>';
@@ -792,14 +793,42 @@
       : s === 'skipped' ? '<span style="color:#888;font-weight:700">Skipped</span>'
       : '<span style="color:' + MAROON + ';font-weight:700">Waiting for you</span>';
   }
+  // ── Nov 2026: approved posters post by themselves — Monday, Wednesday and Friday at the school's usual time ──
+  function canSchedule() { return !!(window.SP && SP.canSchedule()); }
+  function plannedTimes() {
+    const out = {};
+    const w = wk.week; if (!w || !w.week || !canSchedule()) return out;
+    const hm = SP.postTime().split(':').map(Number);
+    const p = w.week.split('-').map(Number);
+    let prev = null;
+    w.items.forEach((it, i) => {
+      const c = new Date(p[0], p[1] - 1, p[2] + [0, 2, 4, 5, 6][Math.min(i, 4)], hm[0], hm[1], 0, 0);
+      const soon = Date.now() + 20 * 60000;
+      const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      while (c.getTime() < soon) c.setDate(c.getDate() + 1);                 // that day has gone: the next day
+      while (prev && day(c) <= day(prev)) c.setDate(c.getDate() + 1);        // one poster a day, in order
+      out[it.id] = c; prev = c;
+    });
+    return out;
+  }
+  function scheduledFor(it) {
+    if (!window.SP || !it.row_id) return null;
+    const r = (SP.posts() || []).find(x => x.id === it.row_id);
+    return r && r.status === 'approved' && r.scheduled_at ? new Date(r.scheduled_at) : (r && r.status === 'posted' ? 'posted' : null);
+  }
   function tile(it, i) {
     const done = it.status !== 'ready';
+    const at = wk.times && wk.times[it.id];
+    const sch = scheduledFor(it);
     return '<div style="border:1px solid var(--border);border-radius:12px;padding:10px;background:#FDF8F0' + (it.status === 'skipped' ? ';opacity:.6' : '') + '">'
       + '<div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px"><b>' + (i + 1) + '. ' + esc(it.theme_name) + '</b>' + badge(it.status) + '</div>'
+      + (sch === 'posted' ? '<div style="font-size:12px;color:#1E7B34;font-weight:600;margin-bottom:6px">✓ Posted on Facebook / Instagram</div>'
+        : sch ? '<div style="font-size:12px;color:#8B5E00;font-weight:600;margin-bottom:6px">🕒 Will post by itself ' + esc(SP.niceWhen(sch)) + '</div>'
+        : (!done && at ? '<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">Approve → posts by itself ' + esc(SP.niceWhen(at)) + '</div>' : ''))
       + '<canvas id="dp-wk-c-' + it.id + '" width="1080" height="1350" style="width:100%;border-radius:8px;background:' + MAROON_DARK + '"></canvas>'
       + (it.error ? '<div class="help" style="color:#B3261E;margin-top:4px">Picture not ready: ' + esc(it.error) + ' Press ✏️ Check & edit, then 🖼 Another picture.</div>' : '')
       + '<div class="actions" style="margin-top:8px;flex-wrap:wrap;gap:6px">'
-      +   (done ? '' : '<button class="btn btn-primary btn-sm" data-wk="add" data-id="' + it.id + '"' + (it.url ? '' : ' disabled') + '>✅ Add</button>')
+      +   (done ? '' : '<button class="btn btn-primary btn-sm" data-wk="add" data-id="' + it.id + '"' + (it.url ? '' : ' disabled') + '>' + (at ? '✅ Approve' : '✅ Add') + '</button>')
       +   '<button class="btn btn-secondary btn-sm" data-wk="edit" data-id="' + it.id + '">✏️ Check & edit</button>'
       +   '<button class="btn btn-secondary btn-sm" data-wk="dl" data-id="' + it.id + '"' + (it.url ? '' : ' disabled') + '>⬇</button>'
       +   (it.status === 'ready' ? '<button class="btn btn-secondary btn-sm" data-wk="skip" data-id="' + it.id + '">Skip</button>'
@@ -815,6 +844,10 @@
     const list = $('dp-wk-list'); if (!list) return;
     const w = wk.week;
     $('dp-wk-again').classList.toggle('hidden', !w);
+    wk.times = plannedTimes();
+    const waiting = w ? (w.items || []).filter(i => i.status === 'ready' && i.url).length : 0;
+    $('dp-wk-all').classList.toggle('hidden', !(waiting > 1 && canSchedule()));
+    $('dp-wk-all').onclick = () => approveAll();
     if (!w || !(w.items || []).length) {
       list.innerHTML = '';
       wkStatus('This week\'s posters are not made yet. '
@@ -825,7 +858,9 @@
     }
     const left = w.items.filter(i => i.status === 'ready').length;
     wkStatus('Made on ' + new Date(w.made_at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' }) + '. '
-      + (left ? left + ' waiting for you. Read the Tamil once, then press ✅ Add — or ✏️ Check & edit to change the words or picture.' : 'All done for this week. 🎉'));
+      + (left ? left + ' waiting for you. Read the Tamil once, then press '
+          + (canSchedule() ? '<b>✅ Approve</b> — each poster then posts by itself on its own day, nothing more to do.' : '✅ Add.')
+          + ' Or ✏️ Check & edit to change the words or picture.' : 'All done for this week. 🎉'));
     list.innerHTML = w.items.map(tile).join('');
     list.onclick = onTile;
     w.items.forEach(drawTile);
@@ -873,18 +908,47 @@
     }
     if (act === 'add') {
       wk.busy = true; b.disabled = true;
+      if (typeof showLoading === 'function') showLoading('Adding to Ready to Post…');
+      const at = wk.times && wk.times[it.id];
       try {
-        if (typeof showLoading === 'function') showLoading('Adding to Ready to Post…');
-        const t = it.text;
-        await post(API, 'post', { data_url: toJpeg($('dp-wk-c-' + it.id)), title: t.title, caption_en: t.caption_en, caption_ta: t.caption_ta, hashtags: t.hashtags });
-        const d = await post(API, 'week_update', { id: it.id, status: 'added' });
-        updateWeekItem(d.item);
+        const when = await addItem(it, at);
         if (typeof loadPosts === 'function') await loadPosts();
-        toast('✓ Added to "Ready to Post".');
+        renderWeek();
+        toast(when ? '✓ Approved. It will post by itself ' + SP.niceWhen(when) + '.' : '✓ Added to "Ready to Post".');
       } catch (err) { toast('⚠️ ' + err.message, 'error'); b.disabled = false; }
       if (typeof hideLoading === 'function') hideLoading();
       wk.busy = false;
     }
+  }
+  // Saves one poster into "Ready to Post" and, when Facebook is connected, puts it on the schedule.
+  // Returns the time it will post (or null when it was only added).
+  async function addItem(it, at) {
+    const t = it.text;
+    const d1 = await post(API, 'post', { data_url: toJpeg($('dp-wk-c-' + it.id)), title: t.title, caption_en: t.caption_en, caption_ta: t.caption_ta, hashtags: t.hashtags });
+    const d = await post(API, 'week_update', { id: it.id, status: 'added', row_id: d1.row && d1.row.id });
+    updateWeekItem(d.item);
+    if (!at || !d1.row || !canSchedule()) return null;
+    try { await SP.schedule(d1.row.id, at); return at; }
+    catch (e) { throw new Error('Added to Ready to Post, but it could not be scheduled: ' + e.message + ' You can press 🕒 Schedule there.'); }
+  }
+  async function approveAll() {
+    if (wk.busy || !wk.week) return;
+    const list = wk.week.items.filter(i => i.status === 'ready' && i.url);
+    if (!list.length) return;
+    if (!window.confirm('Approve all ' + list.length + ' posters? Each will post by itself to Facebook' + ' and Instagram on its own day:\n\n'
+      + list.map(i => '• ' + i.theme_name + ' — ' + SP.niceWhen(wk.times[i.id])).join('\n'))) return;
+    wk.busy = true;
+    if (typeof showLoading === 'function') showLoading('Approving the posters…');
+    let ok = 0; const errs = [];
+    for (const it of list) {
+      try { await addItem(it, wk.times[it.id]); ok++; } catch (e) { errs.push(it.theme_name + ': ' + e.message); }
+    }
+    if (typeof loadPosts === 'function') await loadPosts();
+    renderWeek();
+    if (typeof hideLoading === 'function') hideLoading();
+    wk.busy = false;
+    if (errs.length) toast('⚠️ ' + errs.join(' · '), 'error');
+    else toast('✓ All ' + ok + ' approved. They will post by themselves — nothing more to do this week.');
   }
   function editingItem(id) {
     mk.itemId = id || '';

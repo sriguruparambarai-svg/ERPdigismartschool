@@ -1408,6 +1408,15 @@ async function cancelSchedule(id) {
   await loadPosts();
 }
 
+// Festival Wishes and Daily Posters use these to let a poster post by itself on its day (Nov 2026)
+window.SP = {
+  canSchedule: () => level === 'full' && !!(meta && meta.connected),
+  postTime: () => String(settings.post_time || '19:00'),
+  niceWhen: d => niceWhen(d),
+  posts: () => posts,
+  schedule: (id, at) => metaCall('schedule', { id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig })
+};
+
 // ── Calendar ──
 let calMonth = null;
 function calMove(n) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + n, 1); renderCalendar(); }

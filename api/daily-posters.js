@@ -24,7 +24,7 @@
 // Step 3 ("This week's posters"):
 //   week_get     {}                                   → { ok, week }  this week's 3 posters (null if not made yet)
 //   week_prepare {}                                   → { ok, week }  make this week's 3 posters now (themes in turn)
-//   week_update  { id, text?, variant?, status? }     → { ok, item }  save edits / another picture / added / skipped
+//   week_update  { id, text?, variant?, status?, row_id? } → { ok, item }  save edits / another picture / added / skipped
 // Stored as a small file: <school>/daily/week-<Monday's date>.json
 //
 // Update (Oct 2026, after comparing with agency posters):
@@ -660,6 +660,8 @@ module.exports = async (req, res) => {
         it.variant = v; it.error = '';
       }
       if (['ready', 'added', 'skipped'].indexOf(body.status) !== -1) it.status = body.status;
+      // Nov 2026: which "Ready to Post" post this poster became (so the page can show when it will post)
+      if (/^[0-9a-f-]{36}$/i.test(String(body.row_id || ''))) it.row_id = String(body.row_id);
       await saveWeek(sid, week);
       return res.status(200).json({ ok: true, item: it });
     }
