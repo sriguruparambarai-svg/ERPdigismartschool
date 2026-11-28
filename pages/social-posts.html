@@ -84,6 +84,21 @@ textarea.form-control{font-family:inherit}
 .up-row{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;cursor:pointer}
 .up-row:last-child{border-bottom:0}
 .up-row .when{min-width:150px;font-weight:600;color:#8B5E00}
+/* Results (Nov 2026) */
+.res-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.res-tile{background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px}
+.res-tile .big{font-size:26px;font-weight:800;color:var(--maroon);line-height:1.1}
+.res-tile .lbl2{font-size:12px;color:var(--text-muted);margin-top:4px}
+.res-tile .chg{font-size:11.5px;margin-top:6px;color:var(--text-light)}
+.res-tile .chg.up{color:#2D7A3A}.res-tile .chg.down{color:#B3261E}
+.res-tile.enq{background:#FDF8F0;border-color:var(--gold)}
+.res-top{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer}
+.res-top:last-child{border-bottom:0}
+.res-top img,.res-top .noimg{width:64px;height:64px;border-radius:8px;object-fit:cover;flex:none;background:#3E0D0D;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px}
+.res-top .nums{font-size:12.5px;color:var(--text-muted);margin-top:3px}
+.res-table{width:100%;border-collapse:collapse;font-size:13px}
+.res-table th,.res-table td{padding:8px 6px;border-bottom:1px solid var(--border);text-align:left}
+.res-table td.n,.res-table th.n{text-align:right}
 @media (max-width:640px){.cal .day{min-height:58px}.cal-it{font-size:0;padding:0;width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:2px}
   .cal-it.posted{background:#2D7A3A}.cal-it.sched{background:#C9A84C}}
 </style>
@@ -113,6 +128,7 @@ textarea.form-control{font-family:inherit}
           <div class="tab full-only" data-tab="wait" onclick="switchTab('wait')">⏳ Check & Approve <span class="cnt" id="cnt-wait">0</span></div>
           <div class="tab full-only" data-tab="ready" onclick="switchTab('ready')">✅ Ready to Post <span class="cnt" id="cnt-ready">0</span></div>
           <div class="tab full-only" data-tab="cal" onclick="switchTab('cal')">📅 Calendar</div>
+          <div class="tab full-only" data-tab="results" onclick="switchTab('results')">📊 Results</div>
           <div class="tab full-only" data-tab="done" onclick="switchTab('done')">📚 Posted</div>
           <div class="tab full-only" data-tab="settings" onclick="switchTab('settings')">🚫 No-Photo Children & Settings</div>
         </div>
@@ -217,6 +233,24 @@ textarea.form-control{font-family:inherit}
             <div class="card-title">🕒 Coming up</div>
             <div id="cal-up"></div>
           </div>
+        </div>
+
+        <!-- ══ RESULTS (Nov 2026) ══ -->
+        <div id="tab-results" class="hidden">
+          <div class="card">
+            <div class="cal-head">
+              <button class="btn btn-secondary btn-sm" onclick="resMove(-1)">‹ Previous</button>
+              <div class="cal-month" id="res-title"></div>
+              <div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" id="res-refresh" onclick="loadResults(true)">🔄 Refresh numbers</button>
+              <button class="btn btn-secondary btn-sm" onclick="resMove(1)">Next ›</button></div>
+            </div>
+            <div id="res-note"></div>
+            <div class="res-tiles" id="res-tiles"></div>
+            <div class="help" id="res-enq" style="margin-top:10px"></div>
+          </div>
+          <div class="card mt-3"><div class="card-title">🏆 Best posts this month</div><div id="res-top"></div><div class="help" id="res-kind" style="margin-top:8px"></div></div>
+          <div class="card mt-3"><div class="card-title">📋 Every post this month</div><div id="res-list" style="overflow-x:auto"></div>
+            <div class="help" style="margin-top:8px">People reached = Facebook viewers + Instagram reach (some people may be counted on both). Numbers update by themselves twice a day for 35 days after posting. The owner gets this month's summary in the Owner App on the 1st of next month.</div></div>
         </div>
 
         <!-- ══ DONE ══ -->
@@ -337,9 +371,10 @@ async function call(action, extra) {
 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  ['new','festival','daily','mine','photos','wait','ready','cal','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
+  ['new','festival','daily','mine','photos','wait','ready','cal','results','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
   if (name === 'settings') loadStudents();
   if (name === 'cal') renderCalendar();
+  if (name === 'results') loadResults(false);
   if (name === 'festival' && window.FW) FW.open();
   if (name === 'daily' && window.DP) DP.open();
 }
@@ -1416,6 +1451,85 @@ window.SP = {
   posts: () => posts,
   schedule: (id, at) => metaCall('schedule', { id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig })
 };
+
+// ── Results (Nov 2026) ──
+let resMonth = null, resBusy = false;
+function ymOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+function resMove(n) { const [y, m] = resMonth.split('-').map(Number); resMonth = ymOf(new Date(y, m - 1 + n, 1)); loadResults(false); }
+function nIN(n) { return Number(n || 0).toLocaleString('en-IN'); }
+function totalsOf(p) {
+  const st = p.stats || {}, fb = st.fb || {}, ig = st.ig || {};
+  const add = (a, b) => (a == null && b == null) ? null : (a || 0) + (b || 0);
+  return { reach: add(fb.reach, ig.reach), likes: add(fb.likes, ig.likes), comments: add(fb.comments, ig.comments) };
+}
+async function loadResults(fresh) {
+  if (resBusy) return;
+  if (!resMonth) resMonth = ymOf(new Date());
+  const [y, m] = resMonth.split('-').map(Number);
+  document.getElementById('res-title').textContent = new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  if (!meta.connected) {
+    document.getElementById('res-note').innerHTML = '<div class="help">Connect Facebook & Instagram in <a href="#" onclick="switchTab(\'settings\');return false">Settings</a> to see results.</div>';
+    ['res-tiles', 'res-enq', 'res-top', 'res-kind', 'res-list'].forEach(id => { document.getElementById(id).innerHTML = ''; });
+    return;
+  }
+  resBusy = true;
+  const btn = document.getElementById('res-refresh'); btn.disabled = true; btn.textContent = fresh ? '⏳ Getting numbers…' : '🔄 Refresh numbers';
+  try {
+    const d = await metaCall(fresh ? 'stats_refresh' : 'results', { month: resMonth });
+    renderResults(d);
+    if (fresh) showToast('Numbers updated from Facebook and Instagram.', 'success');
+  } catch (e) { document.getElementById('res-note').innerHTML = '<div class="help" style="color:#B3261E">⚠️ ' + esc(e.message) + '</div>'; }
+  btn.disabled = false; btn.textContent = '🔄 Refresh numbers';
+  resBusy = false;
+}
+function renderResults(d) {
+  const s = d.sum, ps = (d.prev || {}).sum || {}, e = d.enquiries || {}, pe = (d.prev || {}).enquiries || {};
+  const noReach = s.posts && !s.has_reach;
+  document.getElementById('res-note').innerHTML = (s.need_reconnect || noReach)
+    ? '<div class="sched on" style="margin:0 0 12px"><span>👀 To see <b>how many people saw</b> each post, Facebook needs one more permission. Press <b>Connect again</b> once and allow everything it asks.</span>'
+      + '<button class="btn btn-primary btn-sm" onclick="connectMeta()">🔄 Connect again</button></div>' : '';
+  const chg = (a, b) => {
+    if (!b) return '<div class="chg">—</div>';
+    const pct = Math.round((a - b) * 100 / b);
+    return '<div class="chg ' + (pct > 0 ? 'up' : pct < 0 ? 'down' : '') + '">' + (pct > 0 ? '▲ ' : pct < 0 ? '▼ ' : '') + Math.abs(pct) + '% vs last month</div>';
+  };
+  const tile = (big, label, a, b, cls) => '<div class="res-tile ' + (cls || '') + '"><div class="big">' + big + '</div><div class="lbl2">' + label + '</div>' + chg(a, b) + '</div>';
+  document.getElementById('res-tiles').innerHTML =
+    tile(nIN(s.posts), 'posts', s.posts, ps.posts)
+    + tile(s.has_reach ? nIN(s.reach) : '—', 'people reached', s.reach, ps.has_reach ? ps.reach : 0)
+    + tile(nIN(s.likes), 'likes', s.likes, ps.likes)
+    + tile(nIN(s.comments), 'comments', s.comments, ps.comments)
+    + tile(nIN(e.total), 'admission enquiries from Facebook / Instagram' + (e.admitted ? ' · <b>' + e.admitted + ' admitted</b>' : ''), e.total, pe.total, 'enq');
+  const parts = [e.facebook && ('Facebook ' + e.facebook), e.instagram && ('Instagram ' + e.instagram), e.meta_ad && ('Facebook / Instagram ads ' + e.meta_ad)].filter(Boolean);
+  document.getElementById('res-enq').innerHTML = e.total
+    ? '📞 Enquiries came from: ' + esc(parts.join(' · ')) + '. See them in <a href="enquiries.html">Admission Enquiries</a>.'
+    : 'Enquiries are counted when parents fill the enquiry form from your Facebook / Instagram link, or when ad leads are imported.';
+
+  const posts = (d.posts || []).map(p => Object.assign({}, p, { t: totalsOf(p) }));
+  const score = p => (p.t.reach || 0) * 1000000 + (p.t.likes || 0) * 100 + (p.t.comments || 0);
+  const top = posts.slice().sort((a, b) => score(b) - score(a)).slice(0, 3);
+  const when = p => new Date(p.posted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  const nums = p => [p.t.reach != null ? nIN(p.t.reach) + ' reached' : '', nIN(p.t.likes) + ' likes', nIN(p.t.comments) + ' comments'].filter(Boolean).join(' · ');
+  const thumb = p => (p.photos && p.photos[0] && !p.own_video) ? '<img src="' + esc(p.photos[0]) + '" alt="">' : '<div class="noimg">🎬</div>';
+  document.getElementById('res-top').innerHTML = top.length ? top.map((p, i) =>
+    '<div class="res-top">' + thumb(p) + '<div><div style="font-weight:600">' + ['🥇', '🥈', '🥉'][i] + ' ' + esc(p.title || p.class_name || 'Post') + '</div>'
+      + '<div class="nums">' + esc(when(p)) + ' · ' + esc(nums(p)) + '</div></div></div>').join('')
+    : '<div class="help">Nothing was posted to Facebook / Instagram this month.</div>';
+  // Reels / videos against photos — which kind parents watch more
+  const vids = posts.filter(p => p.own_video), pics = posts.filter(p => !p.own_video);
+  const avg = (arr, k) => arr.length ? Math.round(arr.reduce((a, p) => a + (p.t[k] || 0), 0) / arr.length) : 0;
+  const k = s.has_reach ? 'reach' : 'likes';
+  document.getElementById('res-kind').innerHTML = (vids.length && pics.length)
+    ? '🎬 Reels / videos: about <b>' + nIN(avg(vids, k)) + '</b> ' + (k === 'reach' ? 'people reached' : 'likes') + ' each · 📷 Photos & posters: about <b>' + nIN(avg(pics, k)) + '</b> each.'
+      + (avg(vids, k) > avg(pics, k) * 1.2 ? ' Videos are doing better — post more Reels.' : avg(pics, k) > avg(vids, k) * 1.2 ? ' Photos are doing better this month.' : '')
+    : '';
+  document.getElementById('res-list').innerHTML = posts.length
+    ? '<table class="res-table"><tr><th>Date</th><th>Post</th><th class="n">Reached</th><th class="n">Likes</th><th class="n">Comments</th></tr>'
+      + posts.slice().reverse().map(p => '<tr><td>' + esc(when(p)) + '</td><td>' + esc(p.title || p.class_name || 'Post') + (p.own_video ? ' 🎬' : '')
+        + '</td><td class="n">' + (p.t.reach != null ? nIN(p.t.reach) : '—') + '</td><td class="n">' + (p.t.likes != null ? nIN(p.t.likes) : '—')
+        + '</td><td class="n">' + (p.t.comments != null ? nIN(p.t.comments) : '—') + '</td></tr>').join('') + '</table>'
+    : '<div class="help">No posts this month.</div>';
+}
 
 // ── Calendar ──
 let calMonth = null;
