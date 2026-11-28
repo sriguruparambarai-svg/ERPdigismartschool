@@ -29,6 +29,10 @@
       "schedule": "*/15 * * * *"
     },
     {
+      "path": "/api/school-posters",
+      "schedule": "45 1 * * 1"
+    },
+    {
       "path": "/api/fee-reminders",
       "schedule": "30 4 * * *"
     },
@@ -79,6 +83,9 @@
     },
     "api/social-posts.js": {
       "maxDuration": 60
+    },
+    "api/school-posters.js": {
+      "maxDuration": 300
     },
     "api/social-meta.js": {
       "maxDuration": 300

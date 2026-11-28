@@ -12,6 +12,8 @@
 // Step C — 📢 Notices: pick the kind (holiday, PTM, sports day, exam, event, other), the date and one line.
 //   The AI writes the Tamil / English words; a picture for that kind of notice (shared by all schools).
 //   The principal can change the words, then Approve → posts by itself the evening before, at the usual time.
+// Step D — 🎓 Admission campaign: in the school's admission season, 2 posters a week (made every Monday, or now),
+//   each about one strength the school ticked, with a QR code to the enquiry form. Approve → Tuesday and Saturday.
 //
 // Used by pages/social-posts.html:
 //   SPo.init({ logoUrl, school })   after the page's "info" call
@@ -445,6 +447,218 @@
     ntRedraw(); ntLoadList();
   }
 
+  // ════════ Admission campaign ════════
+  const ad = { d: null, imgs: {}, busy: false, qr: null };
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); }); }
+  async function qrCanvas(text) {
+    if (ad.qr && ad.qr.text === text) return ad.qr.c;
+    try {
+      if (!window.QRCode) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js');
+      const div = document.createElement('div'); div.style.cssText = 'position:absolute;left:-9999px'; document.body.appendChild(div);
+      new QRCode(div, { text, width: 360, height: 360, correctLevel: QRCode.CorrectLevel.M });
+      const c = div.querySelector('canvas'); div.remove();
+      ad.qr = { text, c }; return c;
+    } catch (e) { return null; }
+  }
+  async function drawAdmission(c, it, s, url) {
+    const W = 1080, H = 1350; c.width = W; c.height = H;
+    const x = c.getContext('2d'), logo = await getLogo(), school = cfg.school || {}, t = it.text || {};
+    x.fillStyle = '#FFFBF3'; x.fillRect(0, 0, W, H);
+    const PH = 660, art = ad.imgs[it.id];
+    if (art) { const sc = Math.max(W / art.width, PH / art.height), w = art.width * sc, h = art.height * sc;
+      x.save(); x.beginPath(); x.rect(0, 0, W, PH); x.clip(); x.drawImage(art, (W - w) / 2, (PH - h) * 0.4, w, h); x.restore(); }
+    else { const g = x.createLinearGradient(0, 0, 0, PH); g.addColorStop(0, MAROON); g.addColorStop(1, MAROON_DARK); x.fillStyle = g; x.fillRect(0, 0, W, PH); }
+    const fade = x.createLinearGradient(0, PH - 200, 0, PH); fade.addColorStop(0, 'rgba(255,251,243,0)'); fade.addColorStop(1, 'rgba(255,251,243,1)'); x.fillStyle = fade; x.fillRect(0, PH - 200, W, 200);
+    x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(0, 0, W, 150); x.fillStyle = MAROON; x.fillRect(0, 0, W, 8);
+    let nameX = 50;
+    if (logo) { x.save(); x.beginPath(); x.arc(100, 78, 52, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(logo, 48, 26, 104, 104); x.restore();
+      x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(100, 78, 52, 0, Math.PI * 2); x.stroke(); nameX = 170; }
+    x.fillStyle = MAROON; x.textAlign = 'left'; x.textBaseline = 'middle';
+    fitFont(x, school.name || 'Our School', W - nameX - 40, 46, '700', F_EN, 24); x.fillText(school.name || 'Our School', nameX, 80);
+    // ribbon
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    const rib = 'ADMISSIONS OPEN ' + (s.year || '') + '  ·  சேர்க்கை தொடங்கியது';
+    const rs = fitFont(x, rib, 940, 34, '800', F_EN + ',' + F_TA, 20), rw = x.measureText(rib).width;
+    const rg = x.createLinearGradient(W / 2 - rw / 2, 0, W / 2 + rw / 2, 0); rg.addColorStop(0, '#B8902E'); rg.addColorStop(0.5, '#E2C26A'); rg.addColorStop(1, '#B8902E');
+    x.fillStyle = rg; roundRect(x, W / 2 - rw / 2 - 34, PH - 66, rw + 68, rs + 32, 30); x.fill();
+    x.fillStyle = MAROON_DARK; x.fillText(rib, W / 2, PH - 66 + rs + 9);
+    // hook
+    let y = PH + 78;
+    x.fillStyle = MAROON; fitFont(x, t.hook_ta || '', 980, 58, '700', F_TA, 32); x.fillText(t.hook_ta || '', W / 2, y);
+    y += 52; x.fillStyle = GOLD_DARK; fitFont(x, t.hook_en || '', 980, 40, '700', F_HEAD, 24); x.fillText(t.hook_en || '', W / 2, y);
+    // points (left) + QR (right)
+    y += 56; const qx = 790, qy = y - 8, qs = 220;
+    x.textAlign = 'left';
+    (t.points_ta || []).slice(0, 3).forEach((pt, i) => {
+      const py = y + i * 88;
+      x.fillStyle = GOLD; x.beginPath(); x.arc(92, py - 12, 18, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#fff'; x.font = '800 22px ' + F_EN; x.textAlign = 'center'; x.fillText('✓', 92, py - 4); x.textAlign = 'left';
+      x.fillStyle = '#2B1A12'; fitFont(x, pt, qx - 150, 34, '700', F_TA, 22); x.fillText(pt, 126, py);
+      const en = (t.points_en || [])[i] || ''; x.fillStyle = '#6B5A4E'; fitFont(x, en, qx - 150, 24, '500', F_EN, 16); x.fillText(en, 126, py + 32);
+    });
+    const qr = url ? await qrCanvas(url) : null;
+    x.fillStyle = '#fff'; x.strokeStyle = GOLD; x.lineWidth = 4; roundRect(x, qx - 14, qy - 14, qs + 28, qs + 86, 16); x.fill(); x.stroke();
+    if (qr) x.drawImage(qr, qx, qy, qs, qs);
+    x.textAlign = 'center'; x.fillStyle = MAROON; x.font = '700 22px ' + F_EN; x.fillText('Scan to enquire', qx + qs / 2, qy + qs + 30);
+    x.font = '600 18px ' + F_TA; x.fillText('விசாரிக்க ஸ்கேன் செய்யவும்', qx + qs / 2, qy + qs + 56);
+    // classes line
+    x.fillStyle = MAROON_DARK; fitFont(x, s.classes || '', 640, 30, '700', F_EN, 20); x.textAlign = 'left'; x.fillText('🎒 ' + (s.classes || ''), 80, 1218);
+    x.fillStyle = MAROON; x.fillRect(0, 1262, W, 88); x.fillStyle = GOLD; x.fillRect(0, 1262, W, 5);
+    x.fillStyle = SANDAL; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const foot = [school.name, school.phone ? '☎ ' + school.phone : ''].filter(Boolean).join('   ·   ');
+    fitFont(x, foot, W - 80, 30, '600', F_EN, 18); x.fillText(foot, W / 2, 1310);
+  }
+  function admHtml() {
+    return '<div class="card" style="margin-bottom:16px">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="card-title">🎓 Admission campaign</div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary btn-sm hidden" id="spo-ad-all">✅ Approve both</button>'
+      + '<button class="btn btn-secondary btn-sm hidden" id="spo-ad-again">🔄 Make a fresh set</button></div></div>'
+      + '<div class="help" id="spo-ad-status" style="margin-top:6px">Loading…</div>'
+      + '<div id="spo-ad-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:12px"></div>'
+      + '<details id="spo-ad-setup" style="margin-top:14px"><summary style="cursor:pointer;font-weight:600;color:var(--maroon)">⚙️ Campaign settings</summary><div style="margin-top:10px">'
+      +   '<label class="tick"><input type="checkbox" id="spo-ad-on"> Make 2 admission posters for us every Monday in the admission season</label>'
+      +   '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px">'
+      +     '<label style="font-size:12px">Season from<select id="spo-ad-from" class="form-control">' + MONTHS.map((m, i) => '<option value="' + (i + 1) + '">' + m + '</option>').join('') + '</select></label>'
+      +     '<label style="font-size:12px">to<select id="spo-ad-to" class="form-control">' + MONTHS.map((m, i) => '<option value="' + (i + 1) + '">' + m + '</option>').join('') + '</select></label>'
+      +     '<label style="font-size:12px">Admission year<input id="spo-ad-year" class="form-control" maxlength="12" placeholder="2027–28"></label>'
+      +     '<label style="font-size:12px">Classes<input id="spo-ad-classes" class="form-control" maxlength="60"></label></div>'
+      +   '<div style="font-size:12px;margin-top:10px;font-weight:600">What to highlight (each poster is about one of these, in turn)</div>'
+      +   '<div id="spo-ad-hl" style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px"></div>'
+      +   '<label style="font-size:12px;display:block;margin-top:8px">Our own special point (optional)<input id="spo-ad-custom" class="form-control" maxlength="80" placeholder="e.g. Horse riding club, Abacus classes"></label>'
+      +   '<button class="btn btn-primary btn-sm" id="spo-ad-save" style="margin-top:10px">💾 Save settings</button></div></details></div>';
+  }
+  function admTimes() {
+    const out = {}, w = ad.d && ad.d.week; if (!w || !canSchedule()) return out;
+    const hm = (SP.postTime() || '19:00').split(':').map(Number), p = w.week.split('-').map(Number);
+    let prev = null;
+    w.items.forEach((it, i) => {
+      const c = new Date(p[0], p[1] - 1, p[2] + [1, 5][Math.min(i, 1)], hm[0], hm[1], 0, 0);      // Tuesday, Saturday
+      const day = z => new Date(z.getFullYear(), z.getMonth(), z.getDate()).getTime();
+      while (c.getTime() < Date.now() + 20 * 60000) c.setDate(c.getDate() + 1);
+      while (prev && day(c) <= day(prev)) c.setDate(c.getDate() + 1);
+      out[it.id] = c; prev = c;
+    });
+    return out;
+  }
+  async function admLoad() {
+    try { ad.d = await call('adm_get'); } catch (e) { $('spo-ad-status').innerHTML = '⚠️ ' + esc(e.message); return; }
+    const s = ad.d.settings;
+    $('spo-ad-on').checked = s.enabled; $('spo-ad-from').value = s.from_month; $('spo-ad-to').value = s.to_month;
+    $('spo-ad-year').value = s.year; $('spo-ad-classes').value = s.classes; $('spo-ad-custom').value = s.custom || '';
+    $('spo-ad-hl').innerHTML = (ad.d.options || []).map(o => '<label style="font-size:13px;cursor:pointer"><input type="checkbox" value="' + esc(o.key) + '"' + (s.highlights.indexOf(o.key) !== -1 ? ' checked' : '') + '> ' + esc(o.name) + '</label>').join('');
+    await admRender();
+  }
+  async function admRender() {
+    const d = ad.d, w = d.week, s = d.settings, times = admTimes();
+    $('spo-ad-again').classList.toggle('hidden', !w);
+    const waiting = w ? w.items.filter(i => i.status === 'ready' && i.url) : [];
+    $('spo-ad-all').classList.toggle('hidden', waiting.length < 2 || !canSchedule());
+    if (!w) {
+      $('spo-ad-list').innerHTML = '';
+      $('spo-ad-status').innerHTML = (d.in_season ? 'Admission season (' + MONTHS[s.from_month - 1] + '–' + MONTHS[s.to_month - 1] + '). ' : 'Your admission season is ' + MONTHS[s.from_month - 1] + '–' + MONTHS[s.to_month - 1] + ' — set it in ⚙️ Campaign settings. ')
+        + (s.enabled ? 'Two posters are made every Monday in the season. ' : 'Tick "Make 2 admission posters for us every Monday" in settings to get them by themselves. ')
+        + '<br><button class="btn btn-primary btn-sm" id="spo-ad-make" style="margin-top:8px">✨ Make this week\'s 2 posters now</button>';
+      $('spo-ad-make').onclick = () => admPrepare(false);
+      return;
+    }
+    $('spo-ad-status').innerHTML = 'This week\'s admission posters. Each has a QR code that opens your enquiry form — those enquiries show in 📊 Results. '
+      + (canSchedule() ? 'Press <b>✅ Approve</b>: they post by themselves on Tuesday and Saturday.' : '');
+    $('spo-ad-list').innerHTML = w.items.map(it => {
+      const at = times[it.id], sch = it.row_id && window.SP ? (SP.posts() || []).find(p => p.id === it.row_id) : null;
+      const st = sch ? (sch.status === 'posted' ? '<span style="color:#1E7B34;font-weight:700">✓ Posted</span>' : sch.scheduled_at ? '<span style="color:#8B5E00;font-weight:700">🕒 ' + esc(niceWhen(new Date(sch.scheduled_at))) + '</span>' : '<span style="color:#1E7B34;font-weight:700">✓ In Ready to Post</span>')
+        : it.status === 'added' ? '<span style="color:#1E7B34;font-weight:700">✓ Added</span>' : it.status === 'skipped' ? '<span style="color:#888">Skipped</span>' : '';
+      const t = it.text || {};
+      return '<div style="border:1px solid var(--border);border-radius:12px;padding:10px;background:#FDF8F0' + (it.status === 'skipped' ? ';opacity:.6' : '') + '">'
+        + '<div style="display:flex;justify-content:space-between;gap:6px;font-size:12.5px;margin-bottom:6px"><b>' + esc(it.name) + '</b>' + st + '</div>'
+        + '<canvas id="spo-ad-c-' + esc(it.id) + '" style="width:100%;border-radius:8px;background:' + SANDAL + '"></canvas>'
+        + (it.error ? '<div class="help" style="color:#B3261E">Picture not ready: ' + esc(it.error) + ' Press 🖼 Another picture.</div>' : '')
+        + (it.status === 'ready' ? '<div class="spo-ad-edit hidden" data-id="' + esc(it.id) + '" style="margin-top:8px">'
+          + '<input class="form-control" data-f="hook_ta" value="' + esc(t.hook_ta) + '" style="margin-bottom:4px"><input class="form-control" data-f="hook_en" value="' + esc(t.hook_en) + '" style="margin-bottom:4px">'
+          + [0, 1, 2].map(i => '<input class="form-control" data-f="pta' + i + '" value="' + esc((t.points_ta || [])[i] || '') + '" style="margin-bottom:4px"><input class="form-control" data-f="pen' + i + '" value="' + esc((t.points_en || [])[i] || '') + '" style="margin-bottom:6px;font-size:12px">').join('')
+          + '<button class="btn btn-secondary btn-sm" data-ad="save" data-id="' + esc(it.id) + '">💾 Save words</button></div>'
+          + '<div class="actions" style="margin-top:8px;flex-wrap:wrap;gap:6px">'
+          + '<button class="btn btn-primary btn-sm" data-ad="go" data-id="' + esc(it.id) + '"' + (it.url ? '' : ' disabled') + '>' + (at ? '✅ Approve — ' + esc(niceWhen(at)) : '✅ Add') + '</button>'
+          + '<button class="btn btn-secondary btn-sm" data-ad="edit" data-id="' + esc(it.id) + '">✏️ Words</button>'
+          + '<button class="btn btn-secondary btn-sm" data-ad="art" data-id="' + esc(it.id) + '">🖼</button>'
+          + '<button class="btn btn-secondary btn-sm" data-ad="skip" data-id="' + esc(it.id) + '">Skip</button></div>' : '')
+        + '</div>';
+    }).join('');
+    await fontsReady();
+    for (const it of w.items) {
+      if (it.url && !ad.imgs[it.id]) { try { ad.imgs[it.id] = await loadImg(it.url); } catch (e) {} }
+      const cv = $('spo-ad-c-' + it.id); if (cv) await drawAdmission(cv, it, d.settings, d.enquiry_url);
+    }
+  }
+  async function admPrepare(again) {
+    if (ad.busy) return;
+    if (again && !window.confirm('Make 2 new admission posters for this week? The current ones not yet approved will be replaced.')) return;
+    ad.busy = true;
+    $('spo-ad-status').textContent = '✍️ AI is writing 2 admission posters and getting the pictures… (about 1–2 minutes the first time). Please keep this page open.';
+    try { const r = await call('adm_prepare', { again: !!again }); ad.d.week = r.week; ad.imgs = {}; await admRender(); }
+    catch (e) { $('spo-ad-status').innerHTML = '⚠️ ' + esc(e.message); }
+    ad.busy = false;
+  }
+  function admItem(id) { return ad.d.week && ad.d.week.items.find(x => x.id === id); }
+  async function admApprove(list) {
+    if (ad.busy || !list.length) return;
+    ad.busy = true;
+    if (typeof showLoading === 'function') showLoading('Saving the admission posters…');
+    const times = admTimes(), errs = []; let last = null;
+    for (const it of list) {
+      try {
+        const cv = $('spo-ad-c-' + it.id); let url;
+        try { url = toJpeg(cv); } catch (e) { throw new Error('Could not make the picture. Press 🖼 and try again.'); }
+        const t = it.text || {}, link = ad.d.enquiry_url;
+        const d = await call('post', { kind: 'admission', week: ad.d.week.week, item: it.id, data_url: url, title: 'Admissions open · ' + it.name,
+          caption_en: (t.caption_en || t.hook_en) + '\n📝 Enquire: ' + link, caption_ta: t.caption_ta || t.hook_ta, hashtags: t.hashtags || '#AdmissionsOpen' });
+        const u = await call('adm_update', { id: it.id, status: 'added', row_id: d.row && d.row.id });
+        Object.assign(it, u.item);
+        const at = times[it.id];
+        if (at && d.row && canSchedule() && !d.row.scheduled_at) { try { await SP.schedule(d.row.id, at); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
+      } catch (e) { errs.push(it.name + ': ' + e.message); }
+    }
+    if (typeof hideLoading === 'function') hideLoading();
+    if (typeof loadPosts === 'function') await loadPosts();
+    ad.busy = false; await admRender();
+    if (errs.length) toast('⚠️ ' + errs.join(' · '), 'error');
+    else toast(last ? '✓ Approved. They will post by themselves.' : '✓ Added to "Ready to Post".');
+  }
+  function wireAdmission() {
+    $('spo-ad-again').onclick = () => admPrepare(true);
+    $('spo-ad-all').onclick = () => {
+      const list = ad.d.week.items.filter(i => i.status === 'ready' && i.url), times = admTimes();
+      if (!window.confirm('Approve both admission posters? They post by themselves:\n\n' + list.map(i => '• ' + i.name + ' — ' + niceWhen(times[i.id])).join('\n'))) return;
+      admApprove(list);
+    };
+    $('spo-ad-save').onclick = async () => {
+      const settings = { enabled: $('spo-ad-on').checked, from_month: $('spo-ad-from').value, to_month: $('spo-ad-to').value, year: $('spo-ad-year').value,
+        classes: $('spo-ad-classes').value, custom: $('spo-ad-custom').value, highlights: [...$('spo-ad-hl').querySelectorAll('input:checked')].map(i => i.value) };
+      try { const r = await call('adm_save', { settings }); ad.d.settings = r.settings; ad.d.in_season = r.in_season; toast('✓ Saved.'); await admRender(); }
+      catch (e) { toast('⚠️ ' + e.message, 'error'); }
+    };
+    $('spo-ad-list').onclick = async e => {
+      const b = e.target.closest('button[data-ad]'); if (!b || ad.busy) return;
+      const it = admItem(b.dataset.id); if (!it) return;
+      const act = b.dataset.ad;
+      if (act === 'go') return admApprove([it]);
+      if (act === 'edit') { const box = document.querySelector('.spo-ad-edit[data-id="' + it.id + '"]'); if (box) box.classList.toggle('hidden'); return; }
+      if (act === 'save') {
+        const box = document.querySelector('.spo-ad-edit[data-id="' + it.id + '"]'), v = f => box.querySelector('[data-f="' + f + '"]').value.trim();
+        const text = { hook_ta: v('hook_ta'), hook_en: v('hook_en'), points_ta: [v('pta0'), v('pta1'), v('pta2')], points_en: [v('pen0'), v('pen1'), v('pen2')] };
+        try { const r = await call('adm_update', { id: it.id, text }); Object.assign(it, r.item); await admRender(); toast('✓ Saved.'); } catch (er) { toast('⚠️ ' + er.message, 'error'); }
+        return;
+      }
+      if (act === 'art') {
+        ad.busy = true; b.disabled = true;
+        try { const r = await call('adm_update', { id: it.id, variant: (it.variant % 4) + 1 }); Object.assign(it, r.item); delete ad.imgs[it.id]; } catch (er) { toast('⚠️ ' + er.message, 'error'); }
+        ad.busy = false; await admRender(); return;
+      }
+      if (act === 'skip') { try { const r = await call('adm_update', { id: it.id, status: 'skipped' }); Object.assign(it, r.item); await admRender(); } catch (er) { toast('⚠️ ' + er.message, 'error'); } }
+    };
+    admLoad();
+  }
+
   // ════════ The Toppers section ════════
   const tp = { exams: [], examId: '', data: null, off: {}, busy: false };
   function showPct() { try { return localStorage.getItem('spo_pct') === '1'; } catch (e) { return false; } }
@@ -566,9 +780,9 @@
       + '<div id="spo-tp-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px"></div>'
       + '</div>'
       + noticeHtml()
-      + '<div class="card"><div class="card-title">🎓 Admission campaign</div>'
-      + '<div class="help" style="margin-top:6px">Coming next.</div></div>';
+      + admHtml();
     wireNotices();
+    wireAdmission();
     $('spo-tp-pct').checked = showPct();
     $('spo-tp-pct').onchange = async e => { try { localStorage.setItem('spo_pct', e.target.checked ? '1' : '0'); } catch (er) {} if (tp.data) for (const cl of tp.data.classes) await drawClass(cl); };
     $('spo-tp-exam').onchange = e => { tp.examId = e.target.value; loadToppers(); };
@@ -700,7 +914,7 @@
   window.SPo = {
     drawBirthday,
     init(o) { cfg = Object.assign(cfg, o || {}); cfg.school = Object.assign({ name: '', phone: '' }, (o && o.school) || {}); logoImg = null; },
-    drawToppers, drawNotice,
+    drawToppers, drawNotice, drawAdmission,
     async open() { if (!built) build(); await load(); loadExams(); }
   };
 })();

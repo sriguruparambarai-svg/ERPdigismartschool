@@ -28,6 +28,17 @@
 //   notices {}  → { ok, rows }  this school's notices of the last 45 days (to show their status)
 //   post { kind: 'notice', date, ... } → saved like the other posters (class "Notices")
 //
+// Step D — Admission campaign (2 posters a week in the admission season)
+//   adm_get {}                     → { ok, settings, week, in_season, enquiry_url }
+//   adm_save { settings }          → { ok, settings }   season months, year, classes, highlights ticked, own point, on/off
+//   adm_prepare { again? }         → { ok, week }       this week's 2 posters: next 2 highlights in turn, AI words + shared picture
+//   adm_update { id, text?, status?, row_id?, variant? } → { ok, item }
+//   GET (Vercel scheduler, Monday morning) → makes the week's 2 posters for every school that switched the campaign on
+//        and is in its season (schools already done this week are skipped)
+//   post { kind: 'admission', week, item } → saved like the other posters (class "Admissions")
+//   Files: social-posts/<school>/admission/settings.json and week-<Monday>.json · pictures: social-posts/admission-art/
+//   The poster's QR code opens the school's enquiry form (src=facebook), so those enquiries count in 📊 Results.
+//
 // Same rules as Social Media Posts: has_social on, only the owner / full-access staff.
 // Env: SUPABASE_SERVICE_KEY (already set) · ANTHROPIC_API_KEY (notice words) · OPENAI_API_KEY (notice pictures)
 
@@ -156,9 +167,116 @@ async function writeNotice(schoolName, type, facts) {
   }
   throw new Error(last || 'AI could not write the notice right now.');
 }
+// ── Step D: admission campaign ──
+const ADM = {
+  ai_class:        { en: 'AI Smart Classroom', art: 'A modern, bright Indian classroom with a large smart screen showing a colourful science lesson, children in uniform watching happily, seen from behind.' },
+  spoken_english:  { en: 'Spoken English', art: 'Confident Indian school children in uniform speaking on a small stage with a microphone, classmates clapping, bright cheerful classroom.' },
+  hindi:           { en: 'Hindi from the early classes', art: 'A cheerful Indian classroom with a teacher pointing at simple colourful alphabet charts on the wall (no readable letters), children raising hands.' },
+  activity:        { en: 'Activity-based learning', art: 'Indian kindergarten children in uniform doing a colourful hands-on activity with blocks, clay and pictures on a classroom table, joyful.' },
+  teachers:        { en: 'Caring, trained teachers', art: 'A kind Indian woman teacher helping a small child read a picture book in a warm, bright classroom.' },
+  parent_app:      { en: 'Parent app — daily updates', art: 'An Indian mother smiling at her phone at home while her child shows a school notebook, warm evening light (phone screen not readable).' },
+  safe_van:        { en: 'Safe school van', art: 'A clean yellow school van parked at a neat Indian school gate in the morning, children in uniform walking in safely with a helper.' },
+  foundation:      { en: 'Foundation for NEET / JEE', art: 'Indian middle-school students in uniform doing a science experiment with test tubes and a microscope in a bright school lab.' },
+  sports:          { en: 'Sports & yoga', art: 'Indian school children in sports uniform doing yoga together on a green school ground in the morning sun.' },
+  custom:          { en: 'Our special', art: 'A beautiful, welcoming Indian school building with a garden, children in uniform walking in happily, bright morning.' }
+};
+const ADM_DEFAULT = { enabled: false, from_month: 1, to_month: 5, year: '', classes: 'PreKG to Class 8', highlights: ['ai_class', 'spoken_english', 'activity', 'teachers'], custom: '', next: 0 };
+function admClean(s) {
+  s = Object.assign({}, ADM_DEFAULT, s || {});
+  const m = v => Math.min(12, Math.max(1, parseInt(v, 10) || 1));
+  const hl = (Array.isArray(s.highlights) ? s.highlights : []).filter(k => ADM[k] && k !== 'custom').slice(0, 9);
+  return { enabled: s.enabled === true, from_month: m(s.from_month), to_month: m(s.to_month), year: str(s.year, 12), classes: str(s.classes, 60) || ADM_DEFAULT.classes,
+    highlights: hl.length ? hl : ADM_DEFAULT.highlights.slice(), custom: str(s.custom, 80), next: Math.max(0, parseInt(s.next, 10) || 0) };
+}
+function inSeason(s, d) {
+  const mo = (d || new Date(Date.now() + 330 * 60000)).getUTCMonth() + 1;
+  return s.from_month <= s.to_month ? (mo >= s.from_month && mo <= s.to_month) : (mo >= s.from_month || mo <= s.to_month);
+}
+function weekKey() {
+  const d = new Date(Date.now() + 330 * 60000), day = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10);
+}
+function defaultYear() { const d = new Date(Date.now() + 330 * 60000), y = d.getUTCFullYear() + (d.getUTCMonth() >= 5 ? 1 : 0); return y + '–' + String(y + 1).slice(2); }
+async function readJson(path, fallback) {
+  try { const r = await fetch(publicUrl(path) + '?t=' + Date.now()); if (!r.ok) return fallback; return await r.json(); } catch (e) { return fallback; }
+}
+async function writeAdmission(schoolName, s, key) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error('AI writing is not set up (ANTHROPIC_API_KEY missing in Vercel).');
+  const point = key === 'custom' ? s.custom : ADM[key].en;
+  const prompt = 'You write admission posters for "' + schoolName + '", an Indian school in Tamil Nadu (' + s.classes + '), for the ' + (s.year || defaultYear()) + ' admissions. '
+    + 'This poster is about ONE strength of the school: "' + point + '".\n'
+    + 'Write for parents choosing a school: warm, confident, honest — no exaggeration, no claims of being "the best" or "number 1", no ranks, results, fees, discounts or dates, never mention other schools.\n'
+    + 'Tamil: clear, beautiful, correct WRITTEN Tamil (எழுத்துத் தமிழ்), correct spelling and புணர்ச்சி, not word-by-word translation, avoid English words unless no common Tamil word exists.\n'
+    + 'Reply with ONE JSON object only: "hook_ta" (3–6 words, a short line that stops a parent scrolling), "hook_en" (the same in English, 3–7 words), '
+    + '"points_ta" (exactly 3 short Tamil lines, 2–6 words each, about this strength), "points_en" (the same 3 in English), '
+    + '"caption_en" (2–3 sentences for Facebook/Instagram ending with an invitation to enquire), "caption_ta" (the same in Tamil), "hashtags" (4–6 hashtags).';
+  let last = '';
+  for (const model of NOTICE_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model, max_tokens: 3000, messages: [{ role: 'user', content: prompt + (attempt ? '\nIMPORTANT: reply with valid JSON only, nothing else.' : '') }] })
+      });
+      const raw = await r.text();
+      if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) break;
+      if (!r.ok) { last = 'AI could not write the poster right now (' + r.status + ').'; break; }
+      try {
+        const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+        const t = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+        const arr = (v, m) => (Array.isArray(v) ? v : []).map(x => str(x, m)).filter(Boolean).slice(0, 3);
+        return { hook_ta: str(t.hook_ta, 70), hook_en: str(t.hook_en, 70), points_ta: arr(t.points_ta, 60), points_en: arr(t.points_en, 60),
+          caption_en: str(t.caption_en, 1200), caption_ta: str(t.caption_ta, 1600), hashtags: str(t.hashtags, 200) };
+      } catch (e) { last = 'AI wrote something unreadable. Please press Make again.'; }
+    }
+  }
+  throw new Error(last || 'AI could not write the poster right now.');
+}
+async function admArt(key, v) {
+  v = Math.min(4, Math.max(1, parseInt(v, 10) || 1));
+  const path = 'admission-art/' + key + '-v' + v + '.jpg';
+  if (await publicExists(path)) return publicUrl(path);
+  const out = await drawNoticeArt(NOTICE_ART_STYLE + ADM[key].art + (v > 1 ? ' Use a fresh angle and different colours from other versions.' : ''));
+  await storeFile(out.buf, path, 'image/jpeg');
+  return publicUrl(path);
+}
+async function admPrepare(sid, schoolName, s) {
+  const order = s.highlights.concat(s.custom ? ['custom'] : []);
+  const items = [];
+  for (let i = 0; i < 2; i++) {
+    const key = order[(s.next + i) % order.length];
+    const text = await writeAdmission(schoolName, s, key);
+    items.push({ id: crypto.randomBytes(4).toString('hex'), key, name: key === 'custom' ? s.custom : ADM[key].en, text, url: '', variant: 1, status: 'ready', error: '' });
+  }
+  await Promise.all(items.map(async it => { try { it.url = await admArt(it.key, 1); } catch (e) { it.error = e.message; } }));
+  s.next = (s.next + 2) % Math.max(1, order.length);
+  await storeFile(Buffer.from(JSON.stringify(s)), sid + '/admission/settings.json', 'application/json');
+  const week = { week: weekKey(), made_at: new Date().toISOString(), items };
+  await storeFile(Buffer.from(JSON.stringify(week)), sid + '/admission/week-' + week.week + '.json', 'application/json');
+  return week;
+}
 function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
 
 module.exports = async (req, res) => {
+  // ── Monday morning (Vercel scheduler): this week's admission posters for schools in their season ──
+  if (req.method === 'GET') {
+    const secret = process.env.CRON_SECRET || '';
+    const auth = String(req.headers.authorization || '');
+    if (!secret || (auth !== 'Bearer ' + secret && String((req.query || {}).key || '') !== secret)) return res.status(401).json({ ok: false, error: 'Not allowed.' });
+    const out = { ok: true, week: weekKey(), schools: [] }, t0 = Date.now();
+    try {
+      const schools = (await sb('GET', 'schools?has_social=is.true&select=school_id,name&limit=300')) || [];
+      for (const sc of schools) {
+        if (Date.now() - t0 > 240000) { out.left = true; break; }
+        const s = admClean(await readJson(sc.school_id + '/admission/settings.json', null));
+        if (!s.enabled || !inSeason(s)) continue;
+        if (await readJson(sc.school_id + '/admission/week-' + weekKey() + '.json', null)) continue;
+        try { await admPrepare(sc.school_id, str(sc.name, 80) || 'our school', s); out.schools.push(sc.school_id + ': made'); }
+        catch (e) { out.schools.push(sc.school_id + ': ' + e.message); }
+      }
+    } catch (e) { out.ok = false; out.error = e.message; }
+    return res.status(200).json(out);
+  }
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   if (!getServiceKey()) return res.status(500).json({ ok: false, error: 'Server key not configured.' });
   let body;
@@ -285,15 +403,54 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, rows });
     }
 
+    // ── Step D: admission campaign ──
+    if (action === 'adm_get' || action === 'adm_save' || action === 'adm_prepare' || action === 'adm_update') {
+      const setPath = sid + '/admission/settings.json', wkPath = sid + '/admission/week-' + weekKey() + '.json';
+      let s = admClean(await readJson(setPath, null));
+      if (!s.year) s.year = defaultYear();
+      if (action === 'adm_save') {
+        const n = admClean(Object.assign({}, body.settings || {}, { next: s.next }));
+        if (!n.year) n.year = defaultYear();
+        await storeFile(Buffer.from(JSON.stringify(n)), setPath, 'application/json');
+        return res.status(200).json({ ok: true, settings: n, in_season: inSeason(n) });
+      }
+      if (action === 'adm_prepare') {
+        const old = await readJson(wkPath, null);
+        if (old && body.again !== true) return res.status(200).json({ ok: true, week: old });
+        const name = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name&limit=1')) || [])[0];
+        return res.status(200).json({ ok: true, week: await admPrepare(sid, str(name && name.name, 80) || 'our school', s) });
+      }
+      if (action === 'adm_update') {
+        const week = await readJson(wkPath, null);
+        const it = week && (week.items || []).find(x => x.id === String(body.id || ''));
+        if (!it) return res.status(404).json({ ok: false, error: 'That poster is no longer in this week\'s list. Please refresh.' });
+        if (body.text && typeof body.text === 'object') {
+          const t = body.text, arr = (v, m) => (Array.isArray(v) ? v : []).map(x => str(x, m)).filter(Boolean).slice(0, 3);
+          it.text = Object.assign({}, it.text, { hook_ta: str(t.hook_ta, 70), hook_en: str(t.hook_en, 70), points_ta: arr(t.points_ta, 60), points_en: arr(t.points_en, 60) });
+        }
+        if (body.variant !== undefined) { const v = Math.min(4, Math.max(1, parseInt(body.variant, 10) || 1)); it.url = await admArt(it.key, v); it.variant = v; it.error = ''; }
+        if (['ready', 'added', 'skipped'].indexOf(body.status) !== -1) it.status = body.status;
+        if (/^[0-9a-f-]{36}$/i.test(String(body.row_id || ''))) it.row_id = String(body.row_id);
+        await storeFile(Buffer.from(JSON.stringify(week)), wkPath, 'application/json');
+        return res.status(200).json({ ok: true, item: it });
+      }
+      return res.status(200).json({ ok: true, settings: s, in_season: inSeason(s), week: await readJson(wkPath, null), this_week: weekKey(),
+        options: Object.keys(ADM).filter(k => k !== 'custom').map(k => ({ key: k, name: ADM[k].en })),
+        enquiry_url: 'https://erp.digismartschool.com/enquiry.html?s=' + enc(sid) + '&src=facebook' });
+    }
+
     // ── A finished poster → "Ready to Post" ──
     if (action === 'post') {
       const kind = String(body.kind || '');
-      if (['birthday', 'toppers', 'notice'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
+      if (['birthday', 'toppers', 'notice', 'admission'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
       let note, className;
       if (kind === 'birthday') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
         const part = Math.min(9, Math.max(1, parseInt(body.part, 10) || 1));
         note = 'birthday:' + body.date + (part > 1 ? '#' + part : ''); className = 'Birthday Wishes';
+      } else if (kind === 'admission') {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.week || '')) || !/^[0-9a-f]{8}$/.test(String(body.item || ''))) return res.status(400).json({ ok: false, error: 'Invalid poster.' });
+        note = 'admission:' + body.week + ':' + body.item; className = 'Admissions';
       } else if (kind === 'notice') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
         note = 'notice:' + body.date + ':' + crypto.randomBytes(4).toString('hex'); className = 'Notices';
@@ -314,7 +471,7 @@ module.exports = async (req, res) => {
       const tags = str(body.hashtags, 400).split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#' + t).slice(0, 10).join(' ');
       const row = {
         school_id: sid, class_name: className, note, photos: [publicUrl(path)],
-        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : 'Our toppers'),
+        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : kind === 'admission' ? 'Admissions open' : 'Our toppers'),
         caption_en: str(body.caption_en, 1500), caption_ta: str(body.caption_ta, 2000), hashtags: tags,
         status: 'approved', created_by: by, checked_by: by, approved_by: by, approved_at: now
       };
