@@ -9,6 +9,9 @@
 // Step B — 🏆 Toppers: after an exam's results are published to parents, each class's top 3
 //   (the report-card rank rule). The principal unticks anyone not to post; percentage off by default.
 //   Approve → one class a day at the school's usual posting time.
+// Step C — 📢 Notices: pick the kind (holiday, PTM, sports day, exam, event, other), the date and one line.
+//   The AI writes the Tamil / English words; a picture for that kind of notice (shared by all schools).
+//   The principal can change the words, then Approve → posts by itself the evening before, at the usual time.
 //
 // Used by pages/social-posts.html:
 //   SPo.init({ logoUrl, school })   after the page's "info" call
@@ -261,6 +264,187 @@
     fitFont(x, foot, W - 80, 30, '600', F_EN, 18); x.fillText(foot, W / 2, 1310);
   }
 
+  // ════════ Notices ════════
+  const NT = {
+    holiday: ['🏖', 'Holiday', 'HOLIDAY NOTICE', 'விடுமுறை அறிவிப்பு'], ptm: ['👨‍👩‍👧', 'PTM', 'PARENT–TEACHER MEETING', 'பெற்றோர்–ஆசிரியர் சந்திப்பு'],
+    sports: ['🏃', 'Sports Day', 'SPORTS DAY', 'விளையாட்டு விழா'], exam: ['📝', 'Exam', 'EXAM NOTICE', 'தேர்வு அறிவிப்பு'],
+    event: ['🎉', 'Event', 'SCHOOL EVENT', 'பள்ளி நிகழ்ச்சி'], other: ['📢', 'Other', 'NOTICE', 'அறிவிப்பு']
+  };
+  const nt = { type: 'holiday', text: null, art: null, artUrl: '', variant: 1, max: 4, busy: false, rows: [] };
+  function wrapLines(x, text, maxW) {
+    const words = String(text || '').split(/\s+/).filter(Boolean), lines = []; let line = '';
+    for (const w of words) { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+    if (line) lines.push(line); return lines;
+  }
+  function fmtDate(d, long) { return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' }); }
+  function fmtTime(t) { if (!t) return ''; const [h, m] = t.split(':').map(Number); return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); }
+  async function drawNotice(c, s) {
+    const W = 1080, H = 1350; c.width = W; c.height = H;
+    const x = c.getContext('2d'), logo = await getLogo(), school = cfg.school || {}, T = NT[s.type] || NT.other;
+    x.fillStyle = '#FFFBF3'; x.fillRect(0, 0, W, H);
+    const PH = 720;
+    if (s.art) {
+      const im = s.art, sc = Math.max(W / im.width, PH / im.height), w = im.width * sc, h = im.height * sc;
+      x.save(); x.beginPath(); x.rect(0, 0, W, PH); x.clip();
+      x.drawImage(im, (W - w) / 2, (PH - h) * 0.4, w, h); x.restore();
+    } else { const g = x.createLinearGradient(0, 0, 0, PH); g.addColorStop(0, MAROON); g.addColorStop(1, MAROON_DARK); x.fillStyle = g; x.fillRect(0, 0, W, PH); }
+    const fade = x.createLinearGradient(0, PH - 230, 0, PH); fade.addColorStop(0, 'rgba(255,251,243,0)'); fade.addColorStop(1, 'rgba(255,251,243,1)');
+    x.fillStyle = fade; x.fillRect(0, PH - 230, W, 230);
+    // header band
+    x.fillStyle = 'rgba(255,255,255,.88)'; x.fillRect(0, 0, W, 150); x.fillStyle = MAROON; x.fillRect(0, 0, W, 8);
+    let nameX = 50;
+    if (logo) { x.save(); x.beginPath(); x.arc(100, 78, 52, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(logo, 48, 26, 104, 104); x.restore();
+      x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(100, 78, 52, 0, Math.PI * 2); x.stroke(); nameX = 170; }
+    x.fillStyle = MAROON; x.textAlign = 'left'; x.textBaseline = 'middle';
+    fitFont(x, school.name || 'Our School', W - nameX - 40, 46, '700', F_EN, 24); x.fillText(school.name || 'Our School', nameX, 80);
+    // kind chip
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    const chip = T[2] + '  ·  ' + T[3];
+    const cs = fitFont(x, chip, 880, 30, '700', F_EN + ',' + F_TA, 20), cw = x.measureText(chip).width;
+    x.fillStyle = MAROON; roundRect(x, W / 2 - cw / 2 - 30, PH - 62, cw + 60, cs + 30, 28); x.fill();
+    x.fillStyle = '#fff'; x.fillText(chip, W / 2, PH - 62 + cs + 8);
+    // titles
+    let y = PH + 72;
+    x.fillStyle = MAROON; fitFont(x, s.text.title_ta || '', 960, 62, '700', F_TA, 34); x.fillText(s.text.title_ta || '', W / 2, y);
+    y += 62; x.fillStyle = GOLD_DARK; fitFont(x, s.text.title_en || '', 960, 46, '700', F_HEAD, 28); x.fillText(s.text.title_en || '', W / 2, y);
+    // date box
+    y += 34;
+    const dateTxt = fmtDate(s.date, true) + (s.dateTo && s.dateTo > s.date ? '  –  ' + fmtDate(s.dateTo, true) : '');
+    const timeTxt = s.time ? '🕘 ' + fmtTime(s.time) : '';
+    x.fillStyle = '#fff'; x.strokeStyle = GOLD; x.lineWidth = 4; roundRect(x, 90, y, W - 180, timeTxt ? 120 : 84, 18); x.fill(); x.stroke();
+    x.fillStyle = MAROON; fitFont(x, '📅 ' + dateTxt, W - 240, 40, '700', F_EN, 22); x.fillText('📅 ' + dateTxt, W / 2, y + 56);
+    if (timeTxt) { x.fillStyle = MAROON_DARK; x.font = '600 32px ' + F_EN; x.fillText(timeTxt, W / 2, y + 100); }
+    y += (timeTxt ? 120 : 84) + 52;
+    // message lines
+    x.fillStyle = '#2B1A12'; x.font = '600 36px ' + F_TA;
+    let ls = wrapLines(x, s.text.line_ta || '', 920); if (ls.length > 2) { x.font = '600 30px ' + F_TA; ls = wrapLines(x, s.text.line_ta || '', 920).slice(0, 3); }
+    ls.forEach(l => { x.fillText(l, W / 2, y); y += 46; });
+    x.fillStyle = MAROON_DARK; x.font = 'italic 500 30px ' + F_EN;
+    wrapLines(x, s.text.line_en || '', 920).slice(0, 2).forEach(l => { x.fillText(l, W / 2, y + 6); y += 40; });
+    // footer
+    x.fillStyle = MAROON; x.fillRect(0, 1262, W, 88); x.fillStyle = GOLD; x.fillRect(0, 1262, W, 5);
+    x.fillStyle = SANDAL; x.textBaseline = 'middle';
+    const foot = [school.name, school.phone ? '☎ ' + school.phone : ''].filter(Boolean).join('   ·   ');
+    fitFont(x, foot, W - 80, 30, '600', F_EN, 18); x.fillText(foot, W / 2, 1310);
+  }
+  function noticeHtml() {
+    return '<div class="card" style="margin-bottom:16px"><div class="card-title">📢 Notices</div>'
+      + '<div class="help" style="margin:4px 0 10px">Pick the kind of notice, the date and one line for parents. The AI writes it in Tamil and English with a matching picture. Check the words, then approve — it posts by itself the evening before.</div>'
+      + '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;align-items:start"><div>'
+      + '<div id="spo-nt-types" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">'
+      +   Object.keys(NT).map(k => '<button class="btn btn-sm ' + (k === nt.type ? 'btn-primary' : 'btn-secondary') + '" data-nt="' + k + '">' + NT[k][0] + ' ' + NT[k][1] + '</button>').join('') + '</div>'
+      + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">'
+      +   '<label style="font-size:12px">Date<input type="date" id="spo-nt-date" class="form-control"></label>'
+      +   '<label style="font-size:12px">To (optional)<input type="date" id="spo-nt-to" class="form-control"></label>'
+      +   '<label style="font-size:12px">Time (optional)<input type="time" id="spo-nt-time" class="form-control"></label></div>'
+      + '<label style="font-size:12px;display:block;margin-top:8px">What to tell parents (one or two lines, any language)'
+      +   '<textarea id="spo-nt-details" class="form-control" rows="2" maxlength="300" placeholder="e.g. Pongal holidays. School reopens on 19 January."></textarea></label>'
+      + '<button class="btn btn-primary btn-sm" id="spo-nt-make" style="margin-top:8px">✨ Make poster</button>'
+      + '<div id="spo-nt-edit" class="hidden" style="margin-top:12px">'
+      +   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'
+      +     '<label style="font-size:12px">Title (Tamil)<input id="spo-nt-tta" class="form-control" maxlength="80"></label>'
+      +     '<label style="font-size:12px">Title (English)<input id="spo-nt-ten" class="form-control" maxlength="60"></label></div>'
+      +   '<label style="font-size:12px;display:block;margin-top:6px">Message (Tamil)<input id="spo-nt-lta" class="form-control" maxlength="180"></label>'
+      +   '<label style="font-size:12px;display:block;margin-top:6px">Message (English)<input id="spo-nt-len" class="form-control" maxlength="140"></label>'
+      +   '<div class="actions" style="margin-top:10px;flex-wrap:wrap;gap:6px"><button class="btn btn-secondary btn-sm" id="spo-nt-art">🖼 Another picture</button>'
+      +   '<button class="btn btn-primary btn-sm" id="spo-nt-go">✅ Approve</button></div>'
+      +   '<div class="help" id="spo-nt-when" style="margin-top:6px"></div></div>'
+      + '<div class="help" id="spo-nt-status" style="margin-top:8px"></div>'
+      + '</div><div style="text-align:center"><canvas id="spo-nt-c" style="width:100%;max-width:360px;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.15);background:' + SANDAL + '"></canvas></div></div>'
+      + '<div id="spo-nt-list" style="margin-top:14px"></div></div>';
+  }
+  function ntState() {
+    return { type: nt.type, date: $('spo-nt-date').value, dateTo: $('spo-nt-to').value, time: $('spo-nt-time').value, art: nt.art,
+      text: nt.text || { title_ta: NT[nt.type][3], title_en: NT[nt.type][1], line_ta: '', line_en: '' } };
+  }
+  function ntAt() {
+    const d = $('spo-nt-date').value; if (!d || !canSchedule()) return null;
+    const hm = (SP.postTime() || '19:00').split(':').map(Number), p = d.split('-').map(Number);
+    const at = new Date(p[0], p[1] - 1, p[2] - 1, hm[0], hm[1], 0, 0);                 // the evening before
+    if (at.getTime() > Date.now() + 20 * 60000) return at;
+    const now = new Date(); if (now.getHours() >= 21) return null;
+    const soon = new Date(Date.now() + 30 * 60000); soon.setMinutes(Math.ceil(soon.getMinutes() / 5) * 5, 0, 0);
+    return soon.getTime() < new Date(p[0], p[1] - 1, p[2], 21).getTime() ? soon : null;
+  }
+  async function ntRedraw() {
+    if (nt.text) { nt.text.title_ta = $('spo-nt-tta').value; nt.text.title_en = $('spo-nt-ten').value; nt.text.line_ta = $('spo-nt-lta').value; nt.text.line_en = $('spo-nt-len').value; }
+    await fontsReady(); await drawNotice($('spo-nt-c'), ntState());
+    const at = ntAt();
+    $('spo-nt-go').textContent = at ? '✅ Approve — posts ' + niceWhen(at) : '✅ Add to Ready to Post';
+    $('spo-nt-when').textContent = at ? 'It goes to Facebook and Instagram by itself the evening before, at your usual time.' : '';
+  }
+  async function ntArt(v) {
+    try { const d = await call('notice_art', { type: nt.type, variant: v }); nt.art = await loadImg(d.url); nt.variant = d.variant; nt.max = d.max; }
+    catch (e) { nt.art = null; $('spo-nt-status').innerHTML = '⚠️ Picture: ' + esc(e.message); }
+  }
+  async function ntMake() {
+    if (nt.busy) return;
+    const date = $('spo-nt-date').value, details = $('spo-nt-details').value.trim();
+    if (!date) { toast('⚠️ Please choose the date.', 'error'); return; }
+    if (details.length < 3) { toast('⚠️ Please type what to tell parents.', 'error'); return; }
+    nt.busy = true; $('spo-nt-make').disabled = true;
+    $('spo-nt-status').textContent = '✍️ Writing the notice and getting the picture… (the first picture of each kind takes about a minute)';
+    try {
+      const [w] = await Promise.all([
+        call('notice_write', { type: nt.type, date, date_to: $('spo-nt-to').value, time: $('spo-nt-time').value, details }),
+        ntArt(nt.variant || 1)
+      ]);
+      nt.text = w.text;
+      $('spo-nt-tta').value = nt.text.title_ta; $('spo-nt-ten').value = nt.text.title_en; $('spo-nt-lta').value = nt.text.line_ta; $('spo-nt-len').value = nt.text.line_en;
+      $('spo-nt-edit').classList.remove('hidden');
+      if (!$('spo-nt-status').innerHTML.startsWith('⚠️')) $('spo-nt-status').textContent = 'Read the Tamil once — change any word in the boxes above, the poster updates as you type.';
+      await ntRedraw();
+    } catch (e) { $('spo-nt-status').innerHTML = '⚠️ ' + esc(e.message); }
+    nt.busy = false; $('spo-nt-make').disabled = false;
+  }
+  async function ntApprove() {
+    if (nt.busy || !nt.text) return;
+    const at = ntAt(), date = $('spo-nt-date').value;
+    if (at && !window.confirm('Approve this notice? It will post by itself ' + niceWhen(at) + ' to Facebook and Instagram.')) return;
+    nt.busy = true; $('spo-nt-go').disabled = true;
+    if (typeof showLoading === 'function') showLoading('Saving the notice…');
+    try {
+      await ntRedraw();
+      let url; try { url = toJpeg($('spo-nt-c')); } catch (e) { throw new Error('Could not make the picture. Please press Another picture and try again.'); }
+      const t = nt.text, s = ntState();
+      const when = fmtDate(date, true) + (s.dateTo && s.dateTo > date ? ' – ' + fmtDate(s.dateTo, true) : '') + (s.time ? ', ' + fmtTime(s.time) : '');
+      const d = await call('post', { kind: 'notice', date, data_url: url, title: (NT[nt.type][1] + ' · ' + (t.title_en || '')).slice(0, 80),
+        // the caption is always built from the lines on the poster + the date, so later edits are never out of step
+        caption_en: [t.title_en, t.line_en].filter(Boolean).join(' — ') + '\n📅 ' + when,
+        caption_ta: [t.title_ta, t.line_ta].filter(Boolean).join(' — ') + '\n📅 ' + when, hashtags: t.hashtags || '' });
+      if (at && d.row) { try { await SP.schedule(d.row.id, at); } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
+      if (typeof hideLoading === 'function') hideLoading();
+      toast(at ? '✓ Approved. It will post by itself ' + niceWhen(at) + '.' : '✓ Added to "Ready to Post".');
+      nt.text = null; $('spo-nt-edit').classList.add('hidden'); $('spo-nt-details').value = ''; $('spo-nt-status').textContent = '';
+      if (typeof loadPosts === 'function') await loadPosts();
+      await ntLoadList(); await ntRedraw();
+    } catch (e) { if (typeof hideLoading === 'function') hideLoading(); toast('⚠️ ' + e.message, 'error'); }
+    nt.busy = false; $('spo-nt-go').disabled = false;
+  }
+  async function ntLoadList() {
+    try { nt.rows = (await call('notices')).rows || []; } catch (e) { nt.rows = []; }
+    $('spo-nt-list').innerHTML = nt.rows.length ? '<div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:4px">Recent notices</div>'
+      + nt.rows.map(r => '<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px"><span>' + esc(r.title) + '</span>'
+        + (r.status === 'posted' ? '<span style="color:#1E7B34;font-weight:600">✓ Posted</span>' : r.scheduled_at ? '<span style="color:#8B5E00;font-weight:600">🕒 ' + esc(niceWhen(new Date(r.scheduled_at))) + '</span>' : '<span style="color:#1E7B34">In Ready to Post</span>') + '</div>').join('') : '';
+  }
+  function wireNotices() {
+    $('spo-nt-types').onclick = async e => {
+      const b = e.target.closest('button[data-nt]'); if (!b || nt.busy) return;
+      const had = !!nt.text;
+      nt.type = b.dataset.nt; nt.variant = 1; nt.art = null; nt.text = null;
+      $('spo-nt-types').querySelectorAll('button').forEach(x => { x.className = 'btn btn-sm ' + (x.dataset.nt === nt.type ? 'btn-primary' : 'btn-secondary'); });
+      $('spo-nt-edit').classList.add('hidden');
+      $('spo-nt-status').textContent = had ? 'Kind changed — press ✨ Make poster again for new words.' : '';
+      ntRedraw();
+    };
+    $('spo-nt-make').onclick = ntMake;
+    $('spo-nt-go').onclick = ntApprove;
+    $('spo-nt-art').onclick = async () => { if (nt.busy) return; nt.busy = true; $('spo-nt-status').textContent = '🖼 Getting another picture…'; await ntArt((nt.variant % nt.max) + 1); $('spo-nt-status').textContent = ''; nt.busy = false; ntRedraw(); };
+    ['spo-nt-date', 'spo-nt-to', 'spo-nt-time', 'spo-nt-tta', 'spo-nt-ten', 'spo-nt-lta', 'spo-nt-len'].forEach(id => { $(id).addEventListener('input', () => ntRedraw()); });
+    const tm = new Date(); tm.setDate(tm.getDate() + 3); $('spo-nt-date').value = tm.getFullYear() + '-' + String(tm.getMonth() + 1).padStart(2, '0') + '-' + String(tm.getDate()).padStart(2, '0');
+    ntRedraw(); ntLoadList();
+  }
+
   // ════════ The Toppers section ════════
   const tp = { exams: [], examId: '', data: null, off: {}, busy: false };
   function showPct() { try { return localStorage.getItem('spo_pct') === '1'; } catch (e) { return false; } }
@@ -381,8 +565,10 @@
       + '<div class="help" id="spo-tp-status" style="margin-top:6px">Loading…</div>'
       + '<div id="spo-tp-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px"></div>'
       + '</div>'
-      + '<div class="card"><div class="card-title">📢 Notices · 🎓 Admission campaign</div>'
+      + noticeHtml()
+      + '<div class="card"><div class="card-title">🎓 Admission campaign</div>'
       + '<div class="help" style="margin-top:6px">Coming next.</div></div>';
+    wireNotices();
     $('spo-tp-pct').checked = showPct();
     $('spo-tp-pct').onchange = async e => { try { localStorage.setItem('spo_pct', e.target.checked ? '1' : '0'); } catch (er) {} if (tp.data) for (const cl of tp.data.classes) await drawClass(cl); };
     $('spo-tp-exam').onchange = e => { tp.examId = e.target.value; loadToppers(); };
@@ -514,7 +700,7 @@
   window.SPo = {
     drawBirthday,
     init(o) { cfg = Object.assign(cfg, o || {}); cfg.school = Object.assign({ name: '', phone: '' }, (o && o.school) || {}); logoImg = null; },
-    drawToppers,
+    drawToppers, drawNotice,
     async open() { if (!built) build(); await load(); loadExams(); }
   };
 })();

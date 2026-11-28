@@ -20,8 +20,16 @@
 //        (more than 3 names when there are ties). Each topper: id, name, section, rank, pct, photo, no_photo.
 //   post { kind: 'toppers', exam_id, class, ... } → saved like a birthday poster (one per exam and class)
 //
+// Step C — Notices (holiday, PTM, sports day, exam, event, other)
+//   notice_write { type, date, date_to?, time?, details } → { ok, text }  AI writes the Tamil / English words
+//        (only from what the principal typed — dates and times are never made up; the poster prints them itself)
+//   notice_art { type, variant } → { ok, url, max }   a picture for that kind of notice, made ONCE and shared
+//        by all schools (at most 4 per type), saved in social-posts/notice-art/
+//   notices {}  → { ok, rows }  this school's notices of the last 45 days (to show their status)
+//   post { kind: 'notice', date, ... } → saved like the other posters (class "Notices")
+//
 // Same rules as Social Media Posts: has_social on, only the owner / full-access staff.
-// Env: SUPABASE_SERVICE_KEY (already set)
+// Env: SUPABASE_SERVICE_KEY (already set) · ANTHROPIC_API_KEY (notice words) · OPENAI_API_KEY (notice pictures)
 
 const crypto = require('crypto');
 
@@ -79,6 +87,75 @@ function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max); }
 function isSchool(v) { return /^[a-zA-Z0-9_-]{2,64}$/.test(String(v || '')); }
 function isDate(v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')); }
 function istDate(addDays) { return new Date(Date.now() + 330 * 60000 + (addDays || 0) * 86400000).toISOString().slice(0, 10); }
+// ── Step C: notices ──
+const NOTICE = {
+  holiday: { en: 'Holiday Notice', art: ['A peaceful Indian school building with its gate closed for a holiday, marigold garlands on the gate, bright blue sky and green trees, warm morning sunlight.',
+    'A cheerful holiday scene: Indian children flying kites in an open green field near their village homes, bright sunny day, seen from a distance.'] },
+  ptm: { en: 'Parent–Teacher Meeting', art: ['A bright, welcoming Indian classroom set up for a parent–teacher meeting: a teacher\'s table with report files, chairs arranged for parents, flowers, soft daylight. No people.',
+    'An Indian mother and father sitting with a smiling teacher at a classroom table looking at a child\'s notebook, warm friendly mood, seen from the side.'] },
+  sports: { en: 'Sports Day', art: ['An Indian school sports ground on sports day: a running track with lanes, colourful bunting flags, a small victory podium, bright sunny sky. Children seen only far away.',
+    'Indian school children in sports uniform running a relay race on a school ground, cheerful and energetic, seen from a distance, bright daylight.'] },
+  exam: { en: 'Exam Notice', art: ['A neat student desk prepared for exams: question paper and answer sheet (blank), pencils, a ruler, an eraser and a small clock, soft focused morning light.',
+    'A calm, orderly Indian classroom set for an examination: rows of clean desks with blank answer sheets, a wall clock, soft daylight. No people.'] },
+  event: { en: 'School Event', art: ['A decorated Indian school stage for an annual day celebration: colourful curtains, marigold garlands, balloons, stage lights and a lamp on the side. No people, no letters.',
+    'A festive Indian school courtyard decorated for a celebration: colourful paper decorations, balloons, flower rangoli, bright daylight.'] },
+  other: { en: 'Notice', art: ['A clean, bright Indian school building with a notice board near the entrance, green trees, blue sky, warm sunlight.',
+    'A neat school office desk with a bell, files, a pen stand and a small plant, soft daylight, welcoming mood.'] }
+};
+const NOTICE_ART_STYLE = 'A bright, warm, high-quality picture for a school notice poster in Tamil Nadu, India: clean composition, soft natural light, '
+  + 'pleasant colours, family-friendly. Leave calm open space at the bottom. No text, no letters, no numbers, no signs with writing, no watermark, no border. Picture: ';
+const NOTICE_ART_MAX = 4;
+async function drawNoticeArt(prompt) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error('AI pictures are not set up (OPENAI_API_KEY missing in Vercel).');
+  for (const extra of [{ output_format: 'jpeg', output_compression: 86 }, {}]) {
+    const r = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + apiKey },
+      body: JSON.stringify(Object.assign({ model: process.env.FESTIVAL_IMAGE_MODEL || 'gpt-image-2', prompt, n: 1, size: '1024x1024', quality: 'medium' }, extra))
+    });
+    const raw = await r.text(); let d = null; try { d = JSON.parse(raw); } catch (e) {}
+    if (r.ok && d && d.data && d.data[0] && d.data[0].b64_json) return { buf: Buffer.from(d.data[0].b64_json, 'base64'), jpeg: !!extra.output_format };
+    const msg = (d && d.error && d.error.message) || raw.slice(0, 200);
+    if (/output_format|output_compression|unknown parameter/i.test(msg)) continue;
+    throw new Error('Picture maker error ' + r.status + ': ' + msg);
+  }
+  throw new Error('The picture maker is not available right now.');
+}
+async function publicExists(path) { try { return (await fetch(publicUrl(path) + '?t=' + Date.now(), { method: 'HEAD' })).ok; } catch (e) { return false; } }
+const NOTICE_MODELS = Array.from(new Set([process.env.DAILY_EDITOR_MODEL || 'claude-opus-5-5', process.env.DAILY_TEXT_MODEL || 'claude-sonnet-5-5', 'claude-sonnet-4-5']));
+async function writeNotice(schoolName, type, facts) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error('AI writing is not set up (ANTHROPIC_API_KEY missing in Vercel).');
+  const prompt = 'You write short, clear notice posters for parents of "' + schoolName + '", an Indian school in Tamil Nadu. '
+    + 'Kind of notice: ' + NOTICE[type].en + '.\n'
+    + 'What the principal wants to tell parents: "' + facts.details + '"\n'
+    + 'Date(s): ' + facts.when + (facts.time ? ' · Time: ' + facts.time : '') + '\n\n'
+    + 'Rules:\n- Use ONLY the facts given. Never invent dates, times, places, fees or names. Do not put the date or time in the title or lines — the poster prints them separately.\n'
+    + '- Tamil: clear, correct, polite WRITTEN Tamil (எழுத்துத் தமிழ்) a parent understands at once; correct spelling and புணர்ச்சி; not word-by-word translation; avoid English words unless no common Tamil word exists.\n'
+    + '- English: simple, warm and polite.\n- No emojis on the poster lines.\n\n'
+    + 'Reply with ONE JSON object only, with: "title_en" (2–6 words), "title_ta" (the same in Tamil, 2–6 words), '
+    + '"line_en" (one sentence, at most 16 words, the main message), "line_ta" (the same message in Tamil, at most 16 words), '
+    + '"caption_en" (2–3 sentences for Facebook/Instagram, may include the date as given), "caption_ta" (the same in Tamil), "hashtags" (3–5 hashtags).';
+  let last = '';
+  for (const model of NOTICE_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model, max_tokens: 2500, messages: [{ role: 'user', content: prompt + (attempt ? '\nIMPORTANT: reply with valid JSON only, nothing else.' : '') }] })
+      });
+      const raw = await r.text();
+      if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) break;      // try the next model
+      if (!r.ok) { last = 'AI could not write the notice right now (' + r.status + ').'; break; }
+      try {
+        const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+        const t = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+        return { title_en: str(t.title_en, 60), title_ta: str(t.title_ta, 80), line_en: str(t.line_en, 140), line_ta: str(t.line_ta, 180),
+          caption_en: str(t.caption_en, 1200), caption_ta: str(t.caption_ta, 1600), hashtags: str(t.hashtags, 200) };
+      } catch (e) { last = 'AI wrote something unreadable. Please press Make poster again.'; }
+    }
+  }
+  throw new Error(last || 'AI could not write the notice right now.');
+}
 function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
 
 module.exports = async (req, res) => {
@@ -178,15 +255,48 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, exam: { id: exam.id, name: str(exam.name, 80) }, classes });
     }
 
+    // ── Step C: notices ──
+    if (action === 'notice_write') {
+      const type = NOTICE[body.type] ? body.type : 'other';
+      if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Please choose the date.' });
+      const details = str(body.details, 300);
+      if (details.length < 3) return res.status(400).json({ ok: false, error: 'Please type what to tell parents.' });
+      const fmt = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const when = fmt(body.date) + (isDate(body.date_to) && body.date_to > body.date ? ' to ' + fmt(body.date_to) : '');
+      const name = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name&limit=1')) || [])[0];
+      const text = await writeNotice(str(name && name.name, 80) || 'our school', type, { details, when, time: str(body.time, 20) });
+      return res.status(200).json({ ok: true, text });
+    }
+    if (action === 'notice_art') {
+      const type = NOTICE[body.type] ? body.type : 'other';
+      const v = Math.min(NOTICE_ART_MAX, Math.max(1, parseInt(body.variant, 10) || 1));
+      const path = 'notice-art/' + type + '-v' + v + '.jpg';
+      if (await publicExists(path)) return res.status(200).json({ ok: true, url: publicUrl(path), variant: v, max: NOTICE_ART_MAX });
+      const subjects = NOTICE[type].art;
+      const variation = v > subjects.length ? ' Use a fresh angle and different colours from other versions.' : '';
+      const out = await drawNoticeArt(NOTICE_ART_STYLE + subjects[(v - 1) % subjects.length] + variation);
+      await storeFile(out.buf, path, 'image/jpeg');
+      return res.status(200).json({ ok: true, url: publicUrl(path), variant: v, max: NOTICE_ART_MAX, made: true });
+    }
+    if (action === 'notices') {
+      const since = new Date(Date.now() - 45 * 86400000).toISOString();
+      const rows = (await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&class_name=eq.Notices&status=neq.rejected&created_at=gte.' + enc(since)
+        + '&select=id,title,note,status,scheduled_at,posted_at,created_at&order=created_at.desc&limit=30')) || [];
+      return res.status(200).json({ ok: true, rows });
+    }
+
     // ── A finished poster → "Ready to Post" ──
     if (action === 'post') {
       const kind = String(body.kind || '');
-      if (kind !== 'birthday' && kind !== 'toppers') return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
+      if (['birthday', 'toppers', 'notice'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
       let note, className;
       if (kind === 'birthday') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
         const part = Math.min(9, Math.max(1, parseInt(body.part, 10) || 1));
         note = 'birthday:' + body.date + (part > 1 ? '#' + part : ''); className = 'Birthday Wishes';
+      } else if (kind === 'notice') {
+        if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
+        note = 'notice:' + body.date + ':' + crypto.randomBytes(4).toString('hex'); className = 'Notices';
       } else {
         const ex = ((await sb('GET', 'exams?id=eq.' + enc(body.exam_id) + '&school_id=eq.' + enc(sid) + '&select=id&limit=1')) || [])[0];
         if (!ex || !str(body.class, 30)) return res.status(400).json({ ok: false, error: 'Exam or class not found.' });
@@ -204,7 +314,7 @@ module.exports = async (req, res) => {
       const tags = str(body.hashtags, 400).split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#' + t).slice(0, 10).join(' ');
       const row = {
         school_id: sid, class_name: className, note, photos: [publicUrl(path)],
-        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : 'Our toppers'),
+        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : 'Our toppers'),
         caption_en: str(body.caption_en, 1500), caption_ta: str(body.caption_ta, 2000), hashtags: tags,
         status: 'approved', created_by: by, checked_by: by, approved_by: by, approved_at: now
       };
