@@ -623,7 +623,9 @@ module.exports = async (req, res) => {
       const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(body.month || '')) ? body.month : new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
       if (action === 'stats_refresh') {
         if (!s || !s.meta_page_token) return res.status(400).json({ ok: false, error: 'Facebook is not connected. Connect it in Settings.' });
-        const r = monthRange(ym), recent = new Date(Date.now() - 30 * 60000).toISOString();
+        // Each post is asked at most every 30 minutes — but a fresh "Connect again" (new permissions) checks everything again
+        const r = monthRange(ym);
+        const recent = new Date(Math.max(Date.now() - 30 * 60000, Date.parse(s.meta_connected_at || 0) || 0)).toISOString();
         const list = (await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=eq.posted&posted_at=gte.' + enc(r.start) + '&posted_at=lt.' + enc(r.end)
           + '&or=(stats_at.is.null,stats_at.lt.' + enc(recent) + ')&select=id,fb_post_id,ig_media_id&order=posted_at.desc&limit=25')) || [];
         const t0 = Date.now();
