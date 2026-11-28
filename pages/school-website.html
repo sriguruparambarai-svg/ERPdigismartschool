@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>School Website — DigiSmart ERP</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.w-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.w-grid .full{grid-column:1/-1}
+.lbl{font-size:12px;font-weight:600;color:#5C534B;margin:10px 0 4px}
+.help{font-size:12px;color:#8A7F76;line-height:1.5}
+.status{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:14px;border-radius:12px;background:#F7EDE3}
+.status.live{background:#E6F2E8}
+.status b{font-size:15px}
+.links a{display:inline-block;margin:4px 12px 0 0;font-size:13px;color:var(--maroon);font-weight:600}
+.ph-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:8px}
+.ph{position:relative;border-radius:10px;overflow:hidden;aspect-ratio:4/3;background:#EFE7DC;border:2px solid transparent}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph .bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:4px;justify-content:flex-end;padding:4px;background:linear-gradient(transparent,rgba(0,0,0,.55))}
+.ph .bar button{border:0;border-radius:6px;background:#fff;font-size:12px;padding:3px 7px;cursor:pointer}
+.ph .cover{position:absolute;top:6px;left:6px;background:var(--gold);color:var(--maroon);font-size:11px;font-weight:700;padding:2px 8px;border-radius:8px}
+.ph.pick{cursor:pointer}.ph.pick:hover{border-color:var(--gold)}
+.ph.pick.used{opacity:.35;cursor:default}
+.dns{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+.dns td,.dns th{border:1px solid var(--border);padding:7px 9px;text-align:left}
+.dns th{background:#F7EDE3;font-size:12px}
+.dns code{font-size:13px;font-weight:700;color:var(--maroon)}
+.savebar{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--border);padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;z-index:5}
+textarea.form-control{font-family:inherit}
+@media(max-width:760px){.w-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="page-title">🌐 School Website</div>
+        <div class="breadcrumb" style="margin-left:10px;padding-left:10px;border-left:1px solid #E8E0D5;color:#9B928A;font-size:12px">Parents → School Website</div>
+      </div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+
+    <div class="page-body" id="w-body">
+      <div class="card"><div class="help">Loading…</div></div>
+    </div>
+  </div>
+</div>
+
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let site = null, info = null, photos = [];
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/school-site', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  let d; try { d = await r.json(); } catch (e) { throw new Error('The School Website is not installed yet (' + r.status + ').'); }
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+const v = id => (document.getElementById(id) || {}).value || '';
+const field = (id, label, val, ph, cls, tag) => '<div class="' + (cls || '') + '"><div class="lbl">' + label + '</div>'
+  + (tag === 'ta' ? '<textarea id="' + id + '" class="form-control" rows="5" placeholder="' + esc(ph || '') + '">' + esc(val) + '</textarea>'
+                  : '<input id="' + id + '" class="form-control" value="' + esc(val) + '" placeholder="' + esc(ph || '') + '">') + '</div>';
+
+function render() {
+  const s = site, live = !!s.published;
+  document.getElementById('w-body').innerHTML =
+    '<div class="card mb-3"><div class="status' + (live ? ' live' : '') + '">'
+    + '<div style="flex:1;min-width:240px"><b>' + (live ? '✅ Your website is live' : '📝 Not published yet — only you can see the preview') + '</b>'
+    + '<div class="links">' + (live ? '<a href="' + esc(info.live_url) + '" target="_blank" rel="noopener">🌐 Open website ↗</a>' : '')
+    + '<a href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview ↗</a>'
+    + (live && s.domain ? '<a href="' + esc(info.free_url) + '" target="_blank" rel="noopener">Free address ↗</a>' : '') + '</div></div>'
+    + (live ? '<button class="btn btn-secondary btn-sm" onclick="publish(false)">Take it offline</button>'
+            : '<button class="btn btn-gold" onclick="publish(true)">🚀 Publish website</button>') + '</div>'
+    + '<div class="help" style="margin-top:8px">The website is made from your ERP: school name and logo (I-Card settings), the photos below, and your latest Facebook / Instagram posts. '
+    + 'The <b>Enquire for admission</b> button opens your enquiry form — enquiries land in <a href="enquiries.html">Admission Enquiries</a> as "School website".</div></div>'
+
+    + '<div class="card mb-3"><div class="card-title">✍️ About the school</div>'
+    + '<div class="help" style="margin:4px 0 6px">Fill the facts, then press <b>✨ Write for me</b> — the AI writes the welcome text in English and Tamil. Change anything you like.</div>'
+    + '<div class="w-grid">' + field('f-board', 'Curriculum', s.board, 'e.g. CBSE') + field('f-classes', 'Classes', s.classes, 'e.g. Pre-KG to Class 8')
+    + field('f-est', 'Started in (year)', s.established, 'e.g. 2017') + field('f-town', 'Town', (info.school && info.school.city) || '', 'e.g. Manalmedu, Mayiladuthurai')
+    + field('f-notes', 'What makes your school special? (for the AI — a few words)', '', 'e.g. English speaking, Hindi from LKG, safe van service, caring teachers, AI-based learning', 'full', 'ta')
+    + '</div><div style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="aiWrite()">✨ Write for me</button></div>'
+    + '<div class="w-grid" style="margin-top:6px">' + field('f-tag', 'One-line welcome (shown big on top)', s.tagline, 'e.g. Where every child learns with joy', 'full')
+    + field('f-en', 'About — English', s.about_en, '', 'full', 'ta') + field('f-ta', 'About — Tamil', s.about_ta, '', 'full', 'ta')
+    + field('f-hl', 'Highlights — one per line (4 to 6)', (s.highlights || []).join('\n'), 'CBSE curriculum\nSmart classrooms\nSafe van service', 'full', 'ta')
+    + '</div></div>'
+
+    + '<div class="card mb-3"><div class="card-title">📍 Contact</div><div class="w-grid">'
+    + field('f-phone', 'Phone', s.phone, '') + field('f-wa', 'WhatsApp number', s.whatsapp, 'office WhatsApp, 10 digits')
+    + field('f-addr', 'Address', s.address, 'Door no, street, village, town, PIN', 'full') + field('f-time', 'School timings', s.timings, 'e.g. Mon–Sat, 8:30 AM – 3:30 PM')
+    + field('f-email', 'Email (optional)', s.email, '') + field('f-map', 'Google Maps link (optional)', s.map_url, 'Maps → your school → Share → Copy link', 'full')
+    + '</div></div>'
+
+    + '<div class="card mb-3"><div class="card-title">📸 Photos</div>'
+    + '<div class="help" style="margin:4px 0">The <b>first photo is the big cover</b> on top. Choose 6–12 good photos: the building, classrooms, events. No close-up photos of children whose parents said "no photos".</div>'
+    + '<div class="ph-row" id="chosen"></div>'
+    + '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><label class="btn btn-secondary btn-sm" style="cursor:pointer">⬆ Upload photos<input type="file" accept="image/*" multiple hidden onchange="upload(this.files)"></label></div>'
+    + (info.photo_choices.length ? '<div class="lbl" style="margin-top:14px">Or tap a photo from your Facebook / Instagram posts to add it</div><div class="ph-row" id="choices"></div>' : '')
+    + '<label class="tick" style="margin-top:14px;font-weight:500"><input type="checkbox" id="f-posts"' + (s.show_posts !== false ? ' checked' : '') + '> Show the latest Facebook / Instagram posts on the website (birthdays are never shown)</label>'
+    + '</div>'
+
+    + '<div class="card mb-3"><div class="card-title">🔗 Web address</div>'
+    + '<div class="help" style="margin:4px 0">Free address (works now): <b>' + esc(info.free_url) + '</b></div>'
+    + '<div class="w-grid">' + field('f-domain', 'Your own web address (if you bought one)', s.domain, 'e.g. arkglobalschool.in') + '</div>'
+    + '<div class="help" style="margin-top:8px">After saving your own address, ask DigiSmart support to add it in Vercel, then add these 2 lines in your domain company\'s <b>DNS</b> settings (GoDaddy → My Products → your domain → DNS):</div>'
+    + '<table class="dns"><tr><th>Type</th><th>Name</th><th>Value</th></tr>'
+    + '<tr><td>A</td><td><code>@</code></td><td><code>76.76.21.21</code></td></tr>'
+    + '<tr><td>CNAME</td><td><code>www</code></td><td><code>cname.vercel-dns.com</code></td></tr></table>'
+    + '<div class="help" style="margin-top:6px">Remove any other <b>A</b> record for <code>@</code> (GoDaddy adds a "Parked" one). It can take up to a few hours to start working.</div></div>'
+
+    + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
+    + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
+    + '<span class="help" id="saved-note"></span></div>';
+  renderPhotos();
+}
+function renderPhotos() {
+  const c = document.getElementById('chosen');
+  c.innerHTML = photos.length ? photos.map((u, i) => '<div class="ph">' + (i === 0 ? '<span class="cover">Cover</span>' : '')
+    + '<img src="' + esc(u) + '" loading="lazy"><div class="bar">' + (i ? '<button onclick="movePhoto(' + i + ')" title="Make it the cover">⭐</button>' : '')
+    + '<button onclick="dropPhoto(' + i + ')" title="Remove">✕</button></div></div>').join('')
+    : '<div class="help">No photos chosen yet.</div>';
+  const ch = document.getElementById('choices');
+  if (ch) ch.innerHTML = info.photo_choices.map((p, i) => '<div class="ph pick' + (p.used ? ' used' : '') + '" onclick="pick(' + i + ')" title="' + esc(p.title) + '"><img src="' + esc(p.url) + '" loading="lazy"></div>').join('');
+}
+function movePhoto(i) { const u = photos.splice(i, 1)[0]; photos.unshift(u); renderPhotos(); }
+function dropPhoto(i) { photos.splice(i, 1); renderPhotos(); }
+async function pick(i) {
+  const p = info.photo_choices[i];
+  if (p.used || photos.length >= 24) return;
+  try { showLoading('Adding photo…'); const d = await api('photo_pick', { url: p.url }); photos.push(d.url); p.used = true; hideLoading(); renderPhotos(); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function shrink(file) {
+  return new Promise((ok, bad) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      ok(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => bad(new Error('Could not read ' + file.name));
+    img.src = u;
+  });
+}
+async function upload(files) {
+  const list = Array.from(files || []).slice(0, 24 - photos.length);
+  try {
+    for (let i = 0; i < list.length; i++) {
+      showLoading('Uploading photo ' + (i + 1) + ' of ' + list.length + '…');
+      photos.push((await api('photo_upload', { data_url: await shrink(list[i]) })).url);
+    }
+    hideLoading(); renderPhotos();
+    if (list.length) showToast('Photos added — press Save.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+async function aiWrite() {
+  try {
+    showLoading('Writing… (about 20 seconds)');
+    const d = await api('ai_write', { facts: { board: v('f-board'), classes: v('f-classes'), established: v('f-est'), town: v('f-town'), notes: v('f-notes') } });
+    hideLoading();
+    document.getElementById('f-tag').value = d.tagline; document.getElementById('f-en').value = d.about_en;
+    document.getElementById('f-ta').value = d.about_ta; document.getElementById('f-hl').value = (d.highlights || []).join('\n');
+    showToast('Written — read it, change anything, then press Save.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function formData() {
+  return { board: v('f-board'), classes: v('f-classes'), established: v('f-est'), tagline: v('f-tag'), about_en: v('f-en'), about_ta: v('f-ta'),
+    highlights: v('f-hl').split('\n').map(x => x.trim()).filter(Boolean), phone: v('f-phone'), whatsapp: v('f-wa'), address: v('f-addr'),
+    timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain') };
+}
+async function save(extra) {
+  try {
+    showLoading('Saving…');
+    const d = await api('save', { site: Object.assign(formData(), extra || {}) });
+    site = d.site; info.live_url = d.live_url; hideLoading();
+    if (extra) render();
+    document.getElementById('saved-note').textContent = '✓ Saved ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    showToast(extra && 'published' in extra ? (extra.published ? '🎉 Your website is live!' : 'Website taken offline.') : 'Saved. Open Preview to see it.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function publish(on) {
+  if (on && !confirmAction('Publish the website? Anyone on the internet will be able to see it.')) return;
+  if (!on && !confirmAction('Take the website offline? Visitors will see "coming soon".')) return;
+  save({ published: on });
+}
+(async () => {
+  try {
+    info = await api('get');
+    site = info.site; photos = (site.photos || []).slice();
+    render();
+  } catch (e) {
+    document.getElementById('w-body').innerHTML = '<div class="card"><div class="help" style="color:#A32D2D">' + esc(e.message) + '</div></div>';
+  }
+})();
+</script>
+</body>
+</html>

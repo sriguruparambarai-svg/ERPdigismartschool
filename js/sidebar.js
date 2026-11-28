@@ -126,6 +126,10 @@ async function renderSidebar(activePage) {
     const { data } = await supabase.from('schools').select('has_social').eq('school_id', SCHOOL_ID).single();
     if (data && data.has_social) {
       nav.find(g => g.group === 'Parents').items.push({ id:'social', icon:'📱', label:'Social Media Posts', href:'social-posts.html' });
+      // Nov 2026: 🌐 School Website — made from ERP data; comes with Social Media Posts (owner / principal only)
+      if (typeof USER_ROLE === 'undefined' || USER_ROLE !== 'staff') {
+        nav.find(g => g.group === 'Parents').items.push({ id:'social', icon:'🌐', label:'School Website', href:'school-website.html' });
+      }
     }
   } catch(e) { /* fails silently — menu just won't show if flag can't be checked */ }
 

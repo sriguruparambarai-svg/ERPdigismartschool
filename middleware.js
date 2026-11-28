@@ -1,0 +1,17 @@
+// DigiSmart ERP — 🌐 School Website (Nov 2026)
+// A school's own web address (e.g. arkglobalschool.in) points to this same Vercel project.
+// For those addresses only, the home page shows the school's website (made by /api/school-site).
+// The ERP's own addresses (erp.digismartschool.com, *.vercel.app, localhost) are never touched.
+
+export const config = { matcher: ['/', '/robots.txt', '/sitemap.xml'] };
+
+const OWN = /(^|\.)digismartschool\.com$|\.vercel\.app$|^localhost$|^127\.0\.0\.1$/;
+
+export default function middleware(request) {
+  const url = new URL(request.url);
+  if (OWN.test(url.hostname)) return;                       // the ERP itself — carry on as normal
+  const api = new URL('/api/school-site', url);
+  if (url.pathname === '/robots.txt') api.searchParams.set('robots', '1');
+  if (url.pathname === '/sitemap.xml') api.searchParams.set('sitemap', '1');
+  return fetch(api, { headers: { 'x-site-host': url.hostname } });
+}
