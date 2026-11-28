@@ -928,7 +928,7 @@
     const d = await post(API, 'week_update', { id: it.id, status: 'added', row_id: d1.row && d1.row.id });
     updateWeekItem(d.item);
     if (!at || !d1.row || !canSchedule()) return null;
-    try { await SP.schedule(d1.row.id, at); return at; }
+    try { await SP.schedule(d1.row.id, at, (d1.row.photos || [])[0]); return at; }
     catch (e) { throw new Error('Added to Ready to Post, but it could not be scheduled: ' + e.message + ' You can press 🕒 Schedule there.'); }
   }
   async function approveAll() {

@@ -966,7 +966,7 @@
         hashtags: [tagOf(st.en), tagOf(school), tagOf(cfg.school.city)].filter(Boolean).join(' ')
       });
       if (at && saved.row) {
-        try { await SP.schedule(saved.row.id, at); }
+        try { await SP.schedule(saved.row.id, at, (saved.row.photos || [])[0]); }
         catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message + ' You can press 🕒 Schedule there.'); }
         if (typeof hideLoading === 'function') hideLoading();
         toast('🕒 Done. The ' + f.name + ' poster will post by itself ' + SP.niceWhen(at) + '.');

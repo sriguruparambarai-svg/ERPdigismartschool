@@ -24,6 +24,10 @@
 // GET  /api/social-meta?job=schedule  (Vercel cron, every 15 minutes, CRON_SECRET)
 //      → posts every scheduled post that is due; finishes Instagram Reels started in an earlier run;
 //        if a post cannot go out, it goes back to "Ready to Post" with the reason and the owner is told
+// Stories (Nov 2026): 'publish' / 'schedule' also take { to_story: true, story_url } — a tall (9:16) copy made in the
+//      browser. It goes to the Page's Facebook Story (photo uploaded unpublished → /photo_stories) and the Instagram
+//      Story (media_type STORIES). Photos and posters only for now. A Story that fails never stops the post itself;
+//      the result is kept in stats.story { fb, ig, error, at }.
 // Results (Nov 2026, step 3):
 // POST { token, action: 'results', month: 'YYYY-MM' } → { ok, month, posts[], enquiries{}, prev{} }
 // POST { token, action: 'stats_refresh', month }      → fresh numbers from Facebook / Instagram for that month's posts
@@ -226,8 +230,30 @@ async function publishOne(s, sid, post, opts) {
     } catch (e) { out.ig_error = e.message; }
   }
 
+  // ── Stories (photos / posters only) ──
+  const storyUrl = !video && opts.to_story === true && isPhotoUrl(opts.story_url, sid) ? opts.story_url : '';
+  let story = null;
+  if (storyUrl && (toFb || toIg) && (out.fb || out.ig)) {
+    story = { at: now() };
+    if (toFb && out.fb) {
+      try {
+        const ph = await graph('POST', '/' + s.meta_page_id + '/photos', { url: storyUrl, published: 'false', access_token: token });
+        const r = await graph('POST', '/' + s.meta_page_id + '/photo_stories', { photo_id: ph.id, access_token: token });
+        story.fb = r.post_id || ph.id;
+      } catch (e) { story.error = 'Facebook Story: ' + e.message.slice(0, 120); }
+    }
+    if (toIg && out.ig) {
+      try {
+        const k = (await graph('POST', '/' + s.meta_ig_id + '/media', { media_type: 'STORIES', image_url: storyUrl, access_token: token })).id;
+        await waitReady(k, token);
+        story.ig = (await graph('POST', '/' + s.meta_ig_id + '/media_publish', { creation_id: k, access_token: token })).id;
+      } catch (e) { story.error = (story.error ? story.error + ' | ' : '') + 'Instagram Story: ' + e.message.slice(0, 120); }
+    }
+    out.story = story;
+  }
+
   // Remember the copies made for posting, so deleting the post later removes them too
-  const extra = Array.from(new Set((post.extra_files || []).concat(fbCopies, igPhotos, video ? [video] : [])))
+  const extra = Array.from(new Set((post.extra_files || []).concat(fbCopies, igPhotos, video ? [video] : [], storyUrl ? [storyUrl] : [])))
     .filter(u => photos.indexOf(u) === -1).slice(-60);
   const patch = { updated_at: now(), extra_files: extra,
     publish_error: [out.fb_error && ('Facebook: ' + out.fb_error), out.ig_error && ('Instagram: ' + out.ig_error)].filter(Boolean).join(' | ') || null };
@@ -238,6 +264,7 @@ async function publishOne(s, sid, post, opts) {
   const fbDone = !!(out.fb || post.fb_post_id || opts.to_fb === false);
   const igDone = !!(out.ig || post.ig_media_id || opts.to_ig === false || !s.meta_ig_id);
   if ((out.fb || out.ig) && fbDone && igDone) { patch.status = 'posted'; patch.posted_at = now(); }
+  if (story && 'stats' in post) patch.stats = Object.assign({}, post.stats || {}, { story });
   // Posting (now or by the schedule) ends any schedule. A Reel still being prepared by Instagram
   // keeps its plan, so the next schedule run can finish it.
   if ('scheduled_at' in post) {
@@ -340,6 +367,7 @@ async function fetchStats(s, post) {
 }
 async function refreshPostStats(s, post) {
   const stats = await fetchStats(s, post);
+  if (post.stats && post.stats.story) stats.story = post.stats.story;      // keep the Story result
   await sb('PATCH', 'social_posts?id=eq.' + encodeURIComponent(post.id), { stats, stats_at: stats.at }).catch(() => null);
   return stats;
 }
@@ -460,7 +488,7 @@ async function runSchedule() {
   try {
     const since = new Date(Date.now() - 35 * 86400000).toISOString(), stale = new Date(Date.now() - 12 * 3600000).toISOString();
     const list = (await sb('GET', 'social_posts?status=eq.posted&posted_at=gte.' + enc(since)
-      + '&or=(stats_at.is.null,stats_at.lt.' + enc(stale) + ')&select=id,school_id,fb_post_id,ig_media_id&order=stats_at.asc.nullsfirst&limit=20')) || [];
+      + '&or=(stats_at.is.null,stats_at.lt.' + enc(stale) + ')&select=id,school_id,fb_post_id,ig_media_id,stats&order=stats_at.asc.nullsfirst&limit=20')) || [];
     let n = 0;
     for (const p of list) {
       if (Date.now() - started > 230000) break;
@@ -613,7 +641,7 @@ module.exports = async (req, res) => {
 
       if (post.status !== 'approved') return res.status(400).json({ ok: false, error: 'Only approved posts can be posted.' });
       const r = await publishOne(s, sid, post, { to_fb: body.to_fb, to_ig: body.to_ig,
-        fb_photos: body.fb_photos, ig_photos: body.ig_photos, video_url: body.video_url });
+        fb_photos: body.fb_photos, ig_photos: body.ig_photos, video_url: body.video_url, to_story: body.to_story === true, story_url: body.story_url });
       if (r.bad) return res.status(400).json({ ok: false, error: r.error });
       return res.status(200).json(r);
     }
@@ -627,7 +655,7 @@ module.exports = async (req, res) => {
         const r = monthRange(ym);
         const recent = new Date(Math.max(Date.now() - 30 * 60000, Date.parse(s.meta_connected_at || 0) || 0)).toISOString();
         const list = (await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=eq.posted&posted_at=gte.' + enc(r.start) + '&posted_at=lt.' + enc(r.end)
-          + '&or=(stats_at.is.null,stats_at.lt.' + enc(recent) + ')&select=id,fb_post_id,ig_media_id&order=posted_at.desc&limit=25')) || [];
+          + '&or=(stats_at.is.null,stats_at.lt.' + enc(recent) + ')&select=id,fb_post_id,ig_media_id,stats&order=posted_at.desc&limit=25')) || [];
         const t0 = Date.now();
         for (const p of list) { if (Date.now() - t0 > 45000) break; if (p.fb_post_id || p.ig_media_id) await refreshPostStats(s, p); }
       }
@@ -665,11 +693,12 @@ module.exports = async (req, res) => {
         to_ig: body.to_ig !== false && !!s.meta_ig_id && !post.ig_media_id,
         fb_photos: (Array.isArray(body.fb_photos) ? body.fb_photos : []).filter(u => isPhotoUrl(u, sid)).slice(0, 10),
         ig_photos: (Array.isArray(body.ig_photos) ? body.ig_photos : []).filter(u => isPhotoUrl(u, sid)).slice(0, 10),
-        video_url: isPhotoUrl(body.video_url, sid) && /\.mp4$/.test(body.video_url) ? body.video_url : ''
+        video_url: isPhotoUrl(body.video_url, sid) && /\.mp4$/.test(body.video_url) ? body.video_url : '',
+        to_story: body.to_story === true && isPhotoUrl(body.story_url, sid), story_url: isPhotoUrl(body.story_url, sid) ? body.story_url : ''
       };
       if (!plan.to_fb && !plan.to_ig) return res.status(400).json({ ok: false, error: 'Tick Facebook and/or Instagram.' });
       const photos = post.photos || [];
-      const extra = Array.from(new Set((post.extra_files || []).concat(plan.fb_photos, plan.ig_photos, plan.video_url ? [plan.video_url] : [])))
+      const extra = Array.from(new Set((post.extra_files || []).concat(plan.fb_photos, plan.ig_photos, plan.video_url ? [plan.video_url] : [], plan.story_url ? [plan.story_url] : [])))
         .filter(u => photos.indexOf(u) === -1).slice(-60);
       return save({ scheduled_at: at.toISOString(), sched_plan: plan, publish_error: null, extra_files: extra });
     }

@@ -695,6 +695,7 @@ function readyCard(p) {
         + '<button class="btn btn-primary btn-sm" onclick="publishPost(\'' + esc(p.id) + '\')">🚀 Post now' + (p.scheduled_at ? ' instead' : '') + '</button>'
         + (p.fb_post_id ? '' : '<label class="tick" style="margin:0;font-weight:500"><input type="checkbox" id="fb-' + esc(p.id) + '" checked> Facebook</label>')
         + (meta.has_ig && !p.ig_media_id ? '<label class="tick" style="margin:0;font-weight:500"><input type="checkbox" id="ig-' + esc(p.id) + '" checked> Instagram</label>' : '')
+        + (!p.own_video && !(p.stats && p.stats.story) ? '<label class="tick" style="margin:0;font-weight:500" title="A tall copy also goes to your Facebook and Instagram Stories (they last 24 hours)"><input type="checkbox" id="st-' + esc(p.id) + '" checked> 📱 Stories</label>' : '')
         + '</div>' + schedBox(p) : '')
     + '<div class="actions">'
     +   '<button class="btn btn-gold btn-sm" onclick="sharePost(\'' + esc(p.id) + '\')">📤 Share (phone)</button>'
@@ -710,6 +711,8 @@ function readyCard(p) {
 
 function doneCard(p) {
   return '<div class="post" id="dpost-' + esc(p.id) + '">' + head(p) + strip(p) + '<div class="caption-view">' + esc(fullText(p)) + '</div>'
+    + (p.stats && p.stats.story ? '<div class="help" style="margin-top:6px">📱 Story: ' + [p.stats.story.fb && 'Facebook ✓', p.stats.story.ig && 'Instagram ✓'].filter(Boolean).join(' · ')
+        + (p.stats.story.error ? ' <span style="color:#B3261E">(' + esc(p.stats.story.error) + ')</span>' : '') + '</div>' : '')
     + '<div class="actions"><button class="btn btn-secondary btn-sm" onclick="copyText(\'' + esc(p.id) + '\')">📋 Copy text again</button>'
     + (p.sent_gallery || p.photos_removed || p.own_video ? '' : '<button class="btn btn-secondary btn-sm" onclick="toGallery(\'' + esc(p.id) + '\')">📸 Send to Parent Gallery</button>')
     + (level === 'full' ? '<button class="btn btn-danger btn-sm" onclick="removePost(\'' + esc(p.id) + '\')">🗑 Delete</button>' : '')
@@ -1230,6 +1233,32 @@ function closePreview() {
   document.getElementById('pv').style.display = 'none';
 }
 
+// ── Stories (Nov 2026): a tall 1080 × 1920 copy — the picture in the middle on a soft blurred background ──
+async function storyCopy(url) {
+  const img = await loadImg(url);
+  const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const s = Math.max(W / img.width, H / img.height);
+  x.filter = 'blur(36px) brightness(0.75)'; x.drawImage(img, (W - img.width * s) / 2, (H - img.height * s) / 2, img.width * s, img.height * s); x.filter = 'none';
+  x.fillStyle = 'rgba(62,13,13,.35)'; x.fillRect(0, 0, W, H);
+  const f = Math.min(1000 / img.width, 1500 / img.height), w = img.width * f, h = img.height * f, X = (W - w) / 2, Y = (H - h) / 2 + 20;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 40; x.shadowOffsetY = 12; x.fillStyle = '#fff'; x.fillRect(X, Y, w, h); x.restore();
+  x.drawImage(img, X, Y, w, h);
+  // school name at the top
+  let logo = null; if (logoUrl) { try { logo = await loadImg(logoUrl); } catch (e) {} }
+  const name = (document.getElementById('school-name-hidden') || {}).value || (window.__schoolName || '');
+  x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff';
+  if (logo) { x.save(); x.beginPath(); x.arc(W / 2, 150, 62, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(logo, W / 2 - 62, 88, 124, 124); x.restore(); }
+  if (name) { x.fillStyle = '#fff'; x.font = '700 44px "Poppins","Segoe UI",Arial,sans-serif'; x.fillText(name, W / 2, logo ? 260 : 170); }
+  return c.toDataURL('image/jpeg', 0.86);
+}
+async function storyExtra(id, src) {
+  const box = document.getElementById('st-' + id);
+  if (!box || !box.checked || !src) return {};
+  try { showLoading('Making the Story picture…'); return { to_story: true, story_url: (await call('photo', { data_url: await storyCopy(src) })).url }; }
+  catch (e) { return {}; }                                                  // a Story never stops the post
+}
+
 // at = a Date → the same files are made now and saved, and the post goes out by itself at that time
 async function publishPost(id, at) {
   const p = postById(id);
@@ -1255,7 +1284,7 @@ async function publishPost(id, at) {
         showLoading('Uploading design ' + (i + 1) + ' of ' + out.items.length + '…');
         urls.push((await call('photo', { data_url: out.items[i] })).url);
       }
-      return sendPublish(id, { to_fb: toFb, to_ig: toIg, fb_photos: urls, ig_photos: urls });  // 4:5 — fine for Instagram as is
+      return sendPublish(id, Object.assign({ to_fb: toFb, to_ig: toIg, fb_photos: urls, ig_photos: urls }, await storyExtra(id, urls[0])));  // 4:5 — fine for Instagram as is
     }
     const logo = wantLogo(id);
     let igPhotos = [], fbPhotos = [];
@@ -1273,7 +1302,7 @@ async function publishPost(id, at) {
         igPhotos.push(copy ? (await call('photo', { data_url: copy })).url : p.photos[i]);
       }
     }
-    return sendPublish(id, { to_fb: toFb, to_ig: toIg, fb_photos: fbPhotos, ig_photos: igPhotos });
+    return sendPublish(id, Object.assign({ to_fb: toFb, to_ig: toIg, fb_photos: fbPhotos, ig_photos: igPhotos }, await storyExtra(id, fbPhotos[0] || p.photos[0])));
   } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
 }
 
@@ -1454,7 +1483,12 @@ window.SP = {
   postTime: () => String(settings.post_time || '19:00'),
   niceWhen: d => niceWhen(d),
   posts: () => posts,
-  schedule: (id, at) => metaCall('schedule', { id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig })
+  // photo = the poster's picture: a Story copy goes out with it (a Story that cannot be made never stops the post)
+  schedule: async (id, at, photo) => {
+    let st = {};
+    if (photo) { try { st = { to_story: true, story_url: (await call('photo', { data_url: await storyCopy(photo) })).url }; } catch (e) { st = {}; } }
+    return metaCall('schedule', Object.assign({ id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig }, st));
+  }
 };
 
 // ── Results (Nov 2026) ──
@@ -1597,6 +1631,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (window.FW) FW.init({ logoUrl, school: info.school || {} });
     if (window.DP) DP.init({ logoUrl, school: info.school || {} });
     if (window.SPo) SPo.init({ logoUrl, school: info.school || {} });
+    window.__schoolName = (info.school && info.school.name) || '';
   } catch (e) {
     const box = document.getElementById('not-on');
     box.classList.remove('hidden');

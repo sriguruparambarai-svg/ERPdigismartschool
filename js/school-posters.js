@@ -414,7 +414,7 @@
         // the caption is always built from the lines on the poster + the date, so later edits are never out of step
         caption_en: [t.title_en, t.line_en].filter(Boolean).join(' — ') + '\n📅 ' + when,
         caption_ta: [t.title_ta, t.line_ta].filter(Boolean).join(' — ') + '\n📅 ' + when, hashtags: t.hashtags || '' });
-      if (at && d.row) { try { await SP.schedule(d.row.id, at); } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
+      if (at && d.row) { try { await SP.schedule(d.row.id, at, (d.row.photos || [])[0]); } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
       if (typeof hideLoading === 'function') hideLoading();
       toast(at ? '✓ Approved. It will post by itself ' + niceWhen(at) + '.' : '✓ Added to "Ready to Post".');
       nt.text = null; $('spo-nt-edit').classList.add('hidden'); $('spo-nt-details').value = ''; $('spo-nt-status').textContent = '';
@@ -615,7 +615,7 @@
         const u = await call('adm_update', { id: it.id, status: 'added', row_id: d.row && d.row.id });
         Object.assign(it, u.item);
         const at = times[it.id];
-        if (at && d.row && canSchedule() && !d.row.scheduled_at) { try { await SP.schedule(d.row.id, at); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
+        if (at && d.row && canSchedule() && !d.row.scheduled_at) { try { await SP.schedule(d.row.id, at, (d.row.photos || [])[0]); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); } }
       } catch (e) { errs.push(it.name + ': ' + e.message); }
     }
     if (typeof hideLoading === 'function') hideLoading();
@@ -745,7 +745,7 @@
         const d = await call('post', Object.assign({ kind: 'toppers', exam_id: tp.examId, class: cl.class, data_url: url }, tpCaptions(cl, kids)));
         const at = times[cl.class];
         if (d.row && at && canSchedule() && !d.row.scheduled_at && d.row.status === 'approved') {
-          try { await SP.schedule(d.row.id, at); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); }
+          try { await SP.schedule(d.row.id, at, (d.row.photos || [])[0]); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); }
         }
       } catch (e) { errs.push(cl.class + ': ' + e.message); }
     }
@@ -884,7 +884,7 @@
     const d = await call('post', Object.assign({ kind: 'birthday', date: t.date, part: t.part, data_url: url }, captions(t)));
     const at = atFor(t.date);
     if (d.row && canSchedule() && at && !d.row.scheduled_at && d.row.status === 'approved') {
-      try { await SP.schedule(d.row.id, at); }
+      try { await SP.schedule(d.row.id, at, (d.row.photos || [])[0]); }
       catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); }
       return at;
     }
