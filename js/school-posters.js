@@ -6,6 +6,9 @@
 //   One poster a day (up to 6 children each; more children → a second poster), with the I-card
 //   photo, name and class. Children on the "No photos" list, or without a photo, get a name-only spot.
 //   Approve → posts by itself at 8 AM on the birthday.
+// Step B — 🏆 Toppers: after an exam's results are published to parents, each class's top 3
+//   (the report-card rank rule). The principal unticks anyone not to post; percentage off by default.
+//   Approve → one class a day at the school's usual posting time.
 //
 // Used by pages/social-posts.html:
 //   SPo.init({ logoUrl, school })   after the page's "info" call
@@ -179,6 +182,183 @@
   }
   function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
 
+  // ════════ Drawing a toppers poster (1080 × 1350) ════════
+  const MEDAL = { 1: ['#E2B93B', '#9A7B2C', '1st'], 2: ['#C9CED6', '#7D8490', '2nd'], 3: ['#D08A4E', '#8A5428', '3rd'] };
+  function laurel(x, cx, cy, r, flip) {
+    x.save(); x.translate(cx, cy); if (flip) x.scale(-1, 1);
+    x.fillStyle = GOLD;
+    for (let i = 0; i < 7; i++) {
+      const a = Math.PI * (0.62 + i * 0.075), px = Math.cos(a) * r, py = Math.sin(a) * r;
+      x.save(); x.translate(px, py); x.rotate(a + 0.9); x.beginPath(); x.ellipse(0, 0, 9, 22, 0, 0, Math.PI * 2); x.fill(); x.restore();
+    }
+    x.restore();
+  }
+  async function drawToppers(c, examName, cls, kids, showPct) {
+    const W = 1080, H = 1350; c.width = W; c.height = H;
+    const x = c.getContext('2d'), logo = await getLogo(), school = cfg.school || {};
+    const bg = x.createRadialGradient(W / 2, 640, 80, W / 2, 640, 900); bg.addColorStop(0, '#FFFDF7'); bg.addColorStop(1, SANDAL);
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+    x.save(); x.globalAlpha = 0.10; x.fillStyle = GOLD; x.translate(W / 2, 700);   // soft rays
+    for (let i = 0; i < 24; i++) { x.rotate(Math.PI / 12); x.beginPath(); x.moveTo(0, 0); x.lineTo(-40, -900); x.lineTo(40, -900); x.closePath(); if (i % 2) x.fill(); }
+    x.restore();
+    const rnd = rng(examName + cls);
+    for (let i = 0; i < 26; i++) { x.save(); x.globalAlpha = 0.6; x.fillStyle = GOLD; x.translate(rnd() * W, 160 + rnd() * 1000); x.rotate(rnd() * 6);
+      x.beginPath(); for (let k = 0; k < 5; k++) { const a = k * 1.2566 - Math.PI / 2; x.lineTo(Math.cos(a) * 9, Math.sin(a) * 9); x.lineTo(Math.cos(a + 0.628) * 4, Math.sin(a + 0.628) * 4); } x.fill(); x.restore(); }
+    x.fillStyle = MAROON; x.fillRect(0, 0, W, 8);
+    let nameX = 60;
+    if (logo) {
+      x.save(); x.beginPath(); x.arc(115, 105, 60, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(logo, 55, 45, 120, 120); x.restore();
+      x.strokeStyle = GOLD; x.lineWidth = 4; x.beginPath(); x.arc(115, 105, 60, 0, Math.PI * 2); x.stroke(); nameX = 195;
+    }
+    x.fillStyle = MAROON; x.textAlign = 'left'; x.textBaseline = 'middle';
+    fitFont(x, school.name || 'Our School', W - nameX - 50, 50, '700', F_EN, 26); x.fillText(school.name || 'Our School', nameX, 105);
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    x.fillStyle = MAROON; x.font = '700 100px ' + F_HEAD; x.fillText('Congratulations!', W / 2, 292);
+    x.fillStyle = GOLD_DARK; fitFont(x, 'வாழ்த்துகள்! எங்கள் சாதனையாளர்கள்', 820, 44, '700', F_TA, 28); x.fillText('வாழ்த்துகள்! எங்கள் சாதனையாளர்கள்', W / 2, 356);
+    const rib = 'Our Toppers · ' + cls + ' · ' + examName;
+    const rs = fitFont(x, rib, 860, 34, '700', F_EN, 20), rw = x.measureText(rib).width;
+    x.fillStyle = MAROON; roundRect(x, W / 2 - rw / 2 - 30, 384, rw + 60, rs + 26, 26); x.fill();
+    x.fillStyle = '#fff'; x.fillText(rib, W / 2, 384 + rs + 6);
+    // places
+    const n = kids.length, P = [];
+    if (n === 1) P.push([540, 740, 200]);
+    else if (n === 2) P.push([310, 740, 165], [770, 740, 165]);
+    else if (n === 3) P.push([540, 690, 165], [215, 800, 128], [865, 800, 128]);
+    else if (n === 4) P.push([320, 585, 112], [760, 585, 112], [320, 940, 112], [760, 940, 112]);
+    else { const xs = [195, 540, 885], r = 104; for (let i = 0; i < n; i++) P.push([n === 5 && i >= 3 ? [360, 720][i - 3] : xs[i % 3], i < 3 ? 585 : 940, r]); }
+    for (let i = 0; i < n; i++) {
+      const st = kids[i], [cx, cy, r] = P[i], m = MEDAL[st.rank] || MEDAL[3];
+      if (n === 3 && i === 0) { laurel(x, cx, cy, r + 40, false); laurel(x, cx, cy, r + 40, true); }
+      const img = await photoOf(st);
+      x.save(); x.shadowColor = 'rgba(62,13,13,.25)'; x.shadowBlur = 24; x.shadowOffsetY = 8; x.fillStyle = '#fff'; x.beginPath(); x.arc(cx, cy, r + 12, 0, Math.PI * 2); x.fill(); x.restore();
+      x.save(); x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.clip();
+      if (img) { const s = Math.max((2 * r) / img.width, (2 * r) / img.height), w = img.width * s, h = img.height * s; x.drawImage(img, cx - w / 2, cy - h / 2 + (h > w ? h * 0.08 : 0), w, h); }
+      else { const g = x.createLinearGradient(cx - r, cy - r, cx + r, cy + r); g.addColorStop(0, MAROON); g.addColorStop(1, MAROON_DARK); x.fillStyle = g; x.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+        x.fillStyle = SANDAL; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '700 ' + Math.round(r * 0.75) + 'px ' + F_HEAD; x.fillText(initials(st.name), cx, cy + 4); }
+      x.restore();
+      x.strokeStyle = m[0]; x.lineWidth = 9; x.beginPath(); x.arc(cx, cy, r + 4, 0, Math.PI * 2); x.stroke();
+      // medal
+      const mr = Math.max(34, r * 0.3), mx = cx + r * 0.72, my = cy - r * 0.72;
+      x.save(); x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = 8;
+      const mg = x.createRadialGradient(mx - mr * 0.3, my - mr * 0.3, 2, mx, my, mr); mg.addColorStop(0, '#fff'); mg.addColorStop(0.35, m[0]); mg.addColorStop(1, m[1]);
+      x.fillStyle = mg; x.beginPath(); x.arc(mx, my, mr, 0, Math.PI * 2); x.fill(); x.restore();
+      x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '800 ' + Math.round(mr * 0.62) + 'px ' + F_EN; x.fillText(m[2], mx, my + 2);
+      // name, section, percentage
+      x.textBaseline = 'alphabetic';
+      const nm = st.name.toUpperCase();
+      const fs = fitFont(x, nm, (n >= 3 ? 300 : 440) - 24, n <= 2 ? 44 : (n === 3 && i === 0 ? 40 : 32), '700', F_EN, 18);
+      const tw = x.measureText(nm).width, ry = cy + r + 22;
+      x.fillStyle = MAROON; roundRect(x, cx - tw / 2 - 18, ry, tw + 36, fs + 22, 12); x.fill();
+      x.fillStyle = '#fff'; x.fillText(nm, cx, ry + fs + 4);
+      const sub = [st.section ? 'Section ' + st.section : '', showPct && st.pct ? st.pct + '%' : ''].filter(Boolean).join('  ·  ');
+      if (sub) { x.fillStyle = MAROON; x.font = '700 ' + Math.round(fs * 0.75) + 'px ' + F_EN; x.fillText(sub, cx, ry + fs + 22 + Math.round(fs * 0.9)); }
+    }
+    x.fillStyle = MAROON_DARK; x.textAlign = 'center';
+    fitFont(x, 'Proud of you! Keep shining.', 900, 38, 'italic 600', F_EN, 24); x.fillText('Proud of you! Keep shining.', W / 2, 1222);
+    x.fillStyle = MAROON; x.fillRect(0, 1262, W, 88); x.fillStyle = GOLD; x.fillRect(0, 1262, W, 5);
+    x.fillStyle = SANDAL; x.textBaseline = 'middle';
+    const foot = [school.name, school.phone ? '☎ ' + school.phone : ''].filter(Boolean).join('   ·   ');
+    fitFont(x, foot, W - 80, 30, '600', F_EN, 18); x.fillText(foot, W / 2, 1310);
+  }
+
+  // ════════ The Toppers section ════════
+  const tp = { exams: [], examId: '', data: null, off: {}, busy: false };
+  function showPct() { try { return localStorage.getItem('spo_pct') === '1'; } catch (e) { return false; } }
+  async function loadExams() {
+    try { tp.exams = (await call('exams')).exams || []; } catch (e) { $('spo-tp-status').innerHTML = '⚠️ ' + esc(e.message); return; }
+    const sel = $('spo-tp-exam');
+    if (!tp.exams.length) { sel.innerHTML = ''; sel.style.display = 'none'; $('spo-tp-status').textContent = 'No exam results are published to parents yet. Publish results in Exams & Marks, then come back here.'; return; }
+    sel.style.display = ''; sel.innerHTML = tp.exams.map(e => '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>').join('');
+    if (!tp.examId || !tp.exams.find(e => e.id === tp.examId)) tp.examId = tp.exams[0].id;
+    sel.value = tp.examId;
+    await loadToppers();
+  }
+  async function loadToppers() {
+    $('spo-tp-status').textContent = 'Loading…'; $('spo-tp-list').innerHTML = '';
+    try { tp.data = await call('toppers', { exam_id: tp.examId }); } catch (e) { $('spo-tp-status').innerHTML = '⚠️ ' + esc(e.message); return; }
+    renderToppers();
+  }
+  function pickedKids(cl) { return cl.toppers.filter(t => !tp.off[tp.examId + ':' + cl.class + ':' + t.id]); }
+  // One class a day at the school's usual time, starting with the next good slot
+  function toppersTimes() {
+    const out = {}; if (!tp.data || !canSchedule()) return out;
+    const hm = (SP.postTime() || '19:00').split(':').map(Number);
+    const c0 = new Date(); c0.setHours(hm[0], hm[1], 0, 0);
+    if (c0.getTime() < Date.now() + 20 * 60000) c0.setDate(c0.getDate() + 1);
+    let i = 0;
+    tp.data.classes.forEach(cl => { if (!cl.posts.length) { const d = new Date(c0); d.setDate(d.getDate() + i++); out[cl.class] = d; } });
+    return out;
+  }
+  function tpStatus(cl) {
+    const p = cl.posts[0]; if (!p) return '';
+    if (p.status === 'posted') return '<span style="color:#1E7B34;font-weight:700">✓ Posted</span>';
+    if (p.scheduled_at) return '<span style="color:#8B5E00;font-weight:700">🕒 Will post ' + esc(niceWhen(new Date(p.scheduled_at))) + '</span>';
+    return '<span style="color:#1E7B34;font-weight:700">✓ In Ready to Post</span>';
+  }
+  async function renderToppers() {
+    const d = tp.data, times = toppersTimes(), waiting = d.classes.filter(cl => !cl.posts.length && pickedKids(cl).length);
+    $('spo-tp-status').innerHTML = !d.classes.length ? 'No ranked students in this exam yet (only students present and passed in every subject get a rank).'
+      : 'Top 3 of each class by total marks (same rank as the report card; ties share a rank). Untick anyone you do not want on the poster, then '
+        + (canSchedule() ? '<b>✅ Approve</b> — one class posts by itself each day at your usual time.' : '<b>✅ Add</b>.');
+    $('spo-tp-all').classList.toggle('hidden', waiting.length < 2);
+    $('spo-tp-all').textContent = (canSchedule() ? '✅ Approve all ' : '✅ Add all ') + waiting.length + ' classes';
+    $('spo-tp-list').innerHTML = d.classes.map(cl => {
+      const at = times[cl.class], done = cl.posts.length > 0;
+      return '<div style="border:1px solid var(--border);border-radius:12px;padding:10px;background:#FDF8F0">'
+        + '<div style="display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-bottom:6px"><b>' + esc(cl.class) + '</b>' + tpStatus(cl) + '</div>'
+        + (done ? '' : '<div style="font-size:12.5px;margin-bottom:6px">' + cl.toppers.map(t => '<label style="display:block;cursor:pointer"><input type="checkbox" data-tp="' + esc(cl.class) + '|' + esc(t.id) + '"'
+            + (tp.off[tp.examId + ':' + cl.class + ':' + t.id] ? '' : ' checked') + '> ' + ['', '🥇', '🥈', '🥉'][t.rank] + ' ' + esc(t.name) + (t.section ? ' (' + esc(t.section) + ')' : '') + ' — ' + t.pct + '%</label>').join('') + '</div>')
+        + '<canvas id="spo-tc-' + esc(cl.class.replace(/[^A-Za-z0-9]/g, '_')) + '" style="width:100%;border-radius:8px;background:' + SANDAL + '"></canvas>'
+        + (done ? '' : '<div class="actions" style="margin-top:8px"><button class="btn btn-primary btn-sm" data-tpgo="' + esc(cl.class) + '"' + (pickedKids(cl).length ? '' : ' disabled') + '>'
+          + (at ? '✅ Approve — posts ' + esc(niceWhen(at)) : '✅ Add to Ready to Post') + '</button></div>')
+        + '</div>';
+    }).join('');
+    await fontsReady();
+    for (const cl of d.classes) await drawClass(cl);
+  }
+  async function drawClass(cl) {
+    const cv = $('spo-tc-' + cl.class.replace(/[^A-Za-z0-9]/g, '_')); if (!cv) return;
+    const kids = pickedKids(cl);
+    if (!kids.length) { cv.width = 1080; cv.height = 1350; const x = cv.getContext('2d'); x.fillStyle = SANDAL; x.fillRect(0, 0, 1080, 1350); return; }
+    await drawToppers(cv, tp.data.exam.name, cl.class, kids, showPct());
+  }
+  function tpCaptions(cl, kids) {
+    const school = (cfg.school && cfg.school.name) || 'our school';
+    const line = kids.map(k => ['', '🥇', '🥈', '🥉'][k.rank] + ' ' + k.name + (showPct() ? ' (' + k.pct + '%)' : '')).join('\n');
+    const tag = '#' + String(school).replace(/[^A-Za-z0-9]/g, '');
+    return {
+      title: 'Toppers · ' + cl.class + ' · ' + tp.data.exam.name,
+      caption_en: '🏆 Congratulations to our ' + cl.class + ' toppers in the ' + tp.data.exam.name + '!\n' + line + '\nProud of you — keep shining! — ' + school,
+      caption_ta: '🏆 ' + tp.data.exam.name + ' தேர்வில் ' + cl.class + ' வகுப்பில் சிறப்பிடம் பெற்ற மாணவர்களுக்கு எங்கள் இனிய வாழ்த்துகள்!',
+      hashtags: '#Toppers #ProudMoment #Congratulations ' + (tag.length > 1 ? tag : '')
+    };
+  }
+  async function approveClasses(list) {
+    if (tp.busy || !list.length) return;
+    tp.busy = true;
+    const times = toppersTimes(), errs = []; let last = null;
+    if (typeof showLoading === 'function') showLoading('Saving the toppers posters…');
+    for (const cl of list) {
+      try {
+        const kids = pickedKids(cl); if (!kids.length) continue;
+        await drawClass(cl);
+        const cv = $('spo-tc-' + cl.class.replace(/[^A-Za-z0-9]/g, '_'));
+        let url; try { url = toJpeg(cv); } catch (e) { throw new Error('Could not make the picture (a photo did not allow it). Please reload and try again.'); }
+        const d = await call('post', Object.assign({ kind: 'toppers', exam_id: tp.examId, class: cl.class, data_url: url }, tpCaptions(cl, kids)));
+        const at = times[cl.class];
+        if (d.row && at && canSchedule() && !d.row.scheduled_at && d.row.status === 'approved') {
+          try { await SP.schedule(d.row.id, at); last = at; } catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); }
+        }
+      } catch (e) { errs.push(cl.class + ': ' + e.message); }
+    }
+    if (typeof hideLoading === 'function') hideLoading();
+    if (typeof loadPosts === 'function') await loadPosts();
+    tp.busy = false;
+    await loadToppers();
+    if (errs.length) toast('⚠️ ' + errs.join(' · '), 'error');
+    else toast(last ? (list.length > 1 ? '✓ All approved. One class posts by itself each day.' : '✓ Approved. It will post by itself ' + niceWhen(last) + '.') : '✓ Added to "Ready to Post".');
+  }
+
   // ════════ The Birthdays section ════════
   function build() {
     const box = $('tab-sposters'); if (!box || built) return;
@@ -192,8 +372,34 @@
       + '<div id="spo-bd-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px"></div>'
       + '<div class="help" id="spo-bd-none" style="margin-top:10px"></div>'
       + '</div>'
-      + '<div class="card"><div class="card-title">🏆 Toppers · 📢 Notices · 🎓 Admission campaign</div>'
+      + '<div class="card" style="margin-bottom:16px">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
+      +   '<div class="card-title">🏆 Toppers</div>'
+      +   '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="spo-tp-exam" class="form-control" style="width:auto;min-width:200px"></select>'
+      +   '<label class="tick" style="margin:0;font-weight:500"><input type="checkbox" id="spo-tp-pct"> Show percentage</label>'
+      +   '<button class="btn btn-primary btn-sm hidden" id="spo-tp-all">✅ Approve all</button></div></div>'
+      + '<div class="help" id="spo-tp-status" style="margin-top:6px">Loading…</div>'
+      + '<div id="spo-tp-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px"></div>'
+      + '</div>'
+      + '<div class="card"><div class="card-title">📢 Notices · 🎓 Admission campaign</div>'
       + '<div class="help" style="margin-top:6px">Coming next.</div></div>';
+    $('spo-tp-pct').checked = showPct();
+    $('spo-tp-pct').onchange = async e => { try { localStorage.setItem('spo_pct', e.target.checked ? '1' : '0'); } catch (er) {} if (tp.data) for (const cl of tp.data.classes) await drawClass(cl); };
+    $('spo-tp-exam').onchange = e => { tp.examId = e.target.value; loadToppers(); };
+    $('spo-tp-all').onclick = () => {
+      const list = tp.data.classes.filter(cl => !cl.posts.length && pickedKids(cl).length), times = toppersTimes();
+      if (canSchedule() && !window.confirm('Approve the toppers posters for ' + list.length + ' classes? One class posts by itself each day:\n\n'
+        + list.map(cl => '• ' + cl.class + ' — ' + (times[cl.class] ? niceWhen(times[cl.class]) : 'Ready to Post')).join('\n'))) return;
+      approveClasses(list);
+    };
+    $('spo-tp-list').onclick = e => { const b = e.target.closest('button[data-tpgo]'); if (b) approveClasses(tp.data.classes.filter(cl => cl.class === b.dataset.tpgo)); };
+    $('spo-tp-list').onchange = async e => {
+      const t = e.target.closest('input[data-tp]'); if (!t) return;
+      const [cls, id] = t.dataset.tp.split('|'), k = tp.examId + ':' + cls + ':' + id;
+      if (t.checked) delete tp.off[k]; else tp.off[k] = true;
+      const cl = tp.data.classes.find(x => x.class === cls); await drawClass(cl);
+      const b = document.querySelector('button[data-tpgo="' + CSS.escape(cls) + '"]'); if (b) b.disabled = !pickedKids(cl).length;
+    };
     $('spo-bd-all').onclick = () => approveAll();
     $('spo-bd-list').onclick = e => {
       const b = e.target.closest('button[data-bd]'); if (!b) return;
@@ -308,6 +514,7 @@
   window.SPo = {
     drawBirthday,
     init(o) { cfg = Object.assign(cfg, o || {}); cfg.school = Object.assign({ name: '', phone: '' }, (o && o.school) || {}); logoImg = null; },
-    async open() { if (!built) build(); await load(); }
+    drawToppers,
+    async open() { if (!built) build(); await load(); loadExams(); }
   };
 })();

@@ -12,6 +12,14 @@
 //        → { ok, row }  finished poster into "Ready to Post" (approved). A poster already saved for the
 //        same day and part is returned instead of making a second one.
 //
+// Step B — Toppers (results published to parents only)
+//   exams {}            → { ok, exams: [{ id, name, end_date, classes }] }  the last 15 published exams
+//   toppers { exam_id } → { ok, exam, classes: [{ class, toppers: [...], posts: [...] }] }
+//        Rank = the report card rule: by total marks in the whole class (all sections); only students
+//        present and passed in every subject are ranked; equal totals share a rank. Ranks 1–3 are listed
+//        (more than 3 names when there are ties). Each topper: id, name, section, rank, pct, photo, no_photo.
+//   post { kind: 'toppers', exam_id, class, ... } → saved like a birthday poster (one per exam and class)
+//
 // Same rules as Social Media Posts: has_social on, only the owner / full-access staff.
 // Env: SUPABASE_SERVICE_KEY (already set)
 
@@ -123,12 +131,67 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, today: dates[0], days: out });
     }
 
+    // ── Step B: published exams, and each class's toppers ──
+    if (action === 'exams') {
+      const exams = (await sb('GET', 'exams?school_id=eq.' + enc(sid) + '&published_to_parents=is.true'
+        + '&select=id,name,end_date,start_date,classes&order=end_date.desc.nullslast&limit=15')) || [];
+      return res.status(200).json({ ok: true, exams: exams.map(e => ({ id: e.id, name: str(e.name, 80), end_date: e.end_date || e.start_date || '', classes: Array.isArray(e.classes) ? e.classes : [] })) });
+    }
+    if (action === 'toppers') {
+      const exam = ((await sb('GET', 'exams?id=eq.' + enc(body.exam_id) + '&school_id=eq.' + enc(sid)
+        + '&select=id,name,classes,published_to_parents&limit=1')) || [])[0];
+      if (!exam) return res.status(404).json({ ok: false, error: 'Exam not found.' });
+      if (!exam.published_to_parents) return res.status(400).json({ ok: false, error: 'Publish this exam\'s results to parents first.' });
+      const marks = (await sb('GET', 'exam_marks?exam_id=eq.' + enc(exam.id)
+        + '&select=student_id,class,marks_obtained,max_marks,is_pass,is_absent&limit=50000')) || [];
+      const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+      const byClass = {};
+      for (const m of marks) {
+        const cl = String(m.class || ''), k = String(m.student_id);
+        const C = byClass[cl] = byClass[cl] || {};
+        const s = C[k] = C[k] || { total: 0, max: 0, bad: false };
+        s.total += m.is_absent ? 0 : num(m.marks_obtained); s.max += num(m.max_marks);
+        if (m.is_absent || m.is_pass === false) s.bad = true;
+      }
+      const tops = {}, ids = [];
+      Object.keys(byClass).forEach(cl => {
+        const ranked = Object.keys(byClass[cl]).filter(k => !byClass[cl][k].bad).map(k => Object.assign({ id: k }, byClass[cl][k]));
+        ranked.forEach(r => { r.rank = ranked.filter(o => o.total > r.total + 1e-9).length + 1; r.pct = r.max > 0 ? Math.round(r.total * 1000 / r.max) / 10 : 0; });
+        tops[cl] = ranked.filter(r => r.rank <= 3).sort((a, b) => a.rank - b.rank || b.total - a.total).slice(0, 6);
+        tops[cl].forEach(r => ids.push(r.id));
+      });
+      const studs = ids.length ? ((await sb('GET', 'students?school_id=eq.' + enc(sid) + '&id=in.(' + ids.map(enc).join(',') + ')&select=id,full_name,section&limit=500')) || []) : [];
+      const sById = {}; studs.forEach(s => { sById[String(s.id)] = s; });
+      const settings = ((await sb('GET', 'social_settings?school_id=eq.' + enc(sid) + '&select=no_photo_ids&limit=1')) || [])[0] || {};
+      const noPhoto = new Set(Array.isArray(settings.no_photo_ids) ? settings.no_photo_ids.map(String) : []);
+      const photoBase = SUPABASE_URL + '/storage/v1/object/public/icard-photos/' + sid + '/students/';
+      const saved = (await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=neq.rejected&note=like.' + enc('toppers:' + exam.id + ':*')
+        + '&select=id,note,status,scheduled_at,posted_at&limit=100')) || [];
+      const order = (Array.isArray(exam.classes) && exam.classes.length ? exam.classes : Object.keys(byClass)).filter(cl => tops[cl] && tops[cl].length);
+      Object.keys(tops).forEach(cl => { if (order.indexOf(cl) === -1 && tops[cl].length) order.push(cl); });
+      const classes = order.map(cl => ({
+        class: cl,
+        toppers: tops[cl].filter(r => sById[r.id]).map(r => ({ id: r.id, name: str(sById[r.id].full_name, 60), section: str(sById[r.id].section, 10),
+          rank: r.rank, pct: r.pct, photo: photoBase + r.id + '.jpg', no_photo: noPhoto.has(String(r.id)) })),
+        posts: saved.filter(p => p.note === 'toppers:' + exam.id + ':' + cl).map(p => ({ id: p.id, status: p.status, scheduled_at: p.scheduled_at, posted_at: p.posted_at }))
+      }));
+      return res.status(200).json({ ok: true, exam: { id: exam.id, name: str(exam.name, 80) }, classes });
+    }
+
     // ── A finished poster → "Ready to Post" ──
     if (action === 'post') {
-      if (body.kind !== 'birthday') return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
-      if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
-      const part = Math.min(9, Math.max(1, parseInt(body.part, 10) || 1));
-      const note = 'birthday:' + body.date + (part > 1 ? '#' + part : '');
+      const kind = String(body.kind || '');
+      if (kind !== 'birthday' && kind !== 'toppers') return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
+      let note, className;
+      if (kind === 'birthday') {
+        if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
+        const part = Math.min(9, Math.max(1, parseInt(body.part, 10) || 1));
+        note = 'birthday:' + body.date + (part > 1 ? '#' + part : ''); className = 'Birthday Wishes';
+      } else {
+        const ex = ((await sb('GET', 'exams?id=eq.' + enc(body.exam_id) + '&school_id=eq.' + enc(sid) + '&select=id&limit=1')) || [])[0];
+        if (!ex || !str(body.class, 30)) return res.status(400).json({ ok: false, error: 'Exam or class not found.' });
+        note = 'toppers:' + ex.id + ':' + str(body.class, 30); className = 'Toppers';
+      }
       const old = ((await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&note=eq.' + enc(note) + '&status=neq.rejected&select=*&limit=1')) || [])[0];
       if (old) return res.status(200).json({ ok: true, row: old, existed: true });
       const m = String(body.data_url || '').match(/^data:image\/(jpeg|jpg);base64,(.+)$/);
@@ -140,8 +203,8 @@ module.exports = async (req, res) => {
       const by = str(body.by, 60) || 'Office', now = new Date().toISOString();
       const tags = str(body.hashtags, 400).split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#' + t).slice(0, 10).join(' ');
       const row = {
-        school_id: sid, class_name: 'Birthday Wishes', note, photos: [publicUrl(path)],
-        title: str(body.title, 80) || 'Birthday wishes',
+        school_id: sid, class_name: className, note, photos: [publicUrl(path)],
+        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : 'Our toppers'),
         caption_en: str(body.caption_en, 1500), caption_ta: str(body.caption_ta, 2000), hashtags: tags,
         status: 'approved', created_by: by, checked_by: by, approved_by: by, approved_at: now
       };
