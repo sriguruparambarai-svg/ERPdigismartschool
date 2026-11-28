@@ -152,6 +152,12 @@
 
       <!-- ══ TAB: STUDENT I-CARD ══ -->
       <div id="tab-student-icard">
+        <!-- Photos sent by parents from the parent app (Nov 2026) — shown only when some are waiting -->
+        <div class="card no-print" id="pp-card" style="display:none;margin-bottom:16px">
+          <div class="card-title">📸 Photos from parents <span id="pp-count" style="background:var(--maroon,#6B1A1A);color:#fff;border-radius:10px;padding:1px 9px;font-size:12px;margin-left:6px"></span></div>
+          <div style="font-size:12.5px;color:#6B6560;margin:4px 0 12px">Parents added these from the parent app. Check each photo is the right child, face clearly visible, then press <b>✓ Use this photo</b>. It becomes the child's I-card photo and appears on birthday and topper posters. A child who already has an I-card photo keeps the school's photo.</div>
+          <div id="pp-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px"></div>
+        </div>
         <div style="display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start">
 
           <!-- Controls -->
@@ -866,6 +872,7 @@ let allStaff = [];
 // ── INIT ──
 document.addEventListener('DOMContentLoaded', async () => {
   renderSidebar('icard');
+  loadParentPhotos();
   document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'short',year:'numeric'});
   await loadCardSettings();
   await loadTTSettings();
@@ -1103,6 +1110,43 @@ function buildCardPair(s, type) {
       <button class="btn btn-secondary btn-sm no-print" onclick="uploadPhoto('${folder}','${s.id}')">📷 Upload Photo</button>
     </div>
   `;
+}
+
+// ══ Photos from parents (Nov 2026) — api/parent-photos.js ══
+async function ppCall(action, extra) {
+  const r = await fetch('/api/parent-photos', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ action, token: sessionStorage.getItem('digismart_session_token') || '',
+      by: (typeof STAFF_NAME !== 'undefined' && STAFF_NAME) ? STAFF_NAME : 'Office' }, extra || {})) });
+  let d; try { d = await r.json(); } catch (e) { throw new Error('Server error ' + r.status); }
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function ppEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+async function loadParentPhotos() {
+  const card = document.getElementById('pp-card'); if (!card) return;
+  let d; try { d = await ppCall('list'); } catch (e) { return; }
+  const rows = d.rows || [];
+  card.style.display = rows.length ? '' : 'none';
+  document.getElementById('pp-count').textContent = rows.length + ' waiting';
+  document.getElementById('pp-list').innerHTML = rows.map(r =>
+    '<div style="border:1px solid #E8E0D5;border-radius:12px;padding:10px;background:#FDF8F0;text-align:center">'
+    + '<img src="' + ppEsc(r.url) + '" alt="" style="width:120px;height:150px;object-fit:cover;border-radius:10px;border:2px solid #C9A84C">'
+    + '<div style="font-weight:700;margin-top:6px">' + ppEsc(r.name) + '</div>'
+    + '<div style="font-size:12px;color:#6B6560">' + ppEsc([r.class, r.section].filter(Boolean).join(' - ')) + ' · ' + new Date(r.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + '</div>'
+    + (r.has_icard ? '<div style="font-size:11.5px;color:#8B5E00;margin-top:4px">Already has an I-card photo — the school\'s photo is kept.</div>' : '')
+    + '<div style="display:flex;gap:6px;justify-content:center;margin-top:8px">'
+    + '<button class="btn btn-primary btn-sm" onclick="ppDecide(\'' + ppEsc(r.id) + '\',\'approve\')">✓ Use this photo</button>'
+    + '<button class="btn btn-secondary btn-sm" onclick="ppDecide(\'' + ppEsc(r.id) + '\',\'reject\')">✗ Not suitable</button></div></div>').join('');
+}
+async function ppDecide(id, action) {
+  if (action === 'reject' && !confirm('Mark this photo as not suitable? The parent can send another one.')) return;
+  try {
+    const d = await ppCall(action, { id });
+    showToast(d.done === 'approved' ? 'Photo saved as the I-card photo.' : d.done === 'kept' ? 'Done — the school\'s existing I-card photo was kept.' : 'Marked as not suitable.', 'success');
+    PHOTO_V = Date.now();
+    loadParentPhotos();
+    if (d.done === 'approved') loadStudentCards();
+  } catch (e) { showToast(e.message, 'error'); }
 }
 
 async function loadStudentCards() {

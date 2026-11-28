@@ -477,6 +477,52 @@ module.exports = async (req, res) => {
       return res.status(200).json({ ok: true, is_birthday: true, name: first, message: message });
     }
 
+    // ══ CHILD'S PHOTO from the parent (Nov 2026) — checked by the office (api/parent-photos.js) ══
+    //   photo_status {}                    → { ok, has_photo, pending, opted_out, social, name }
+    //   photo_upload { data_url, consent } → saved as "waiting for the office"; consent must be ticked
+    //   photo_optout { no_photos: bool }   → puts the child on / takes the child off the school's "No photos" list
+    if (action === 'photo_status' || action === 'photo_upload' || action === 'photo_optout') {
+      const PHOTO_BUCKET = SUPABASE_URL + '/storage/v1/object/public/icard-photos/';
+      const me = ((await sb('GET', 'students?id=eq.' + encodeURIComponent(studentId) + '&school_id=eq.' + encodeURIComponent(schoolId) + '&select=id,full_name&limit=1')) || [])[0];
+      if (!me) return res.status(404).json({ ok: false, error: 'Student not found.' });
+      const sch = ((await sb('GET', 'schools?school_id=eq.' + encodeURIComponent(schoolId) + '&select=has_social&limit=1')) || [])[0] || {};
+      const set = ((await sb('GET', 'social_settings?school_id=eq.' + encodeURIComponent(schoolId) + '&select=school_id,no_photo_ids&limit=1')) || [])[0] || null;
+      const offList = (set && Array.isArray(set.no_photo_ids) ? set.no_photo_ids : []).map(String);
+      if (action === 'photo_optout') {
+        const want = body.no_photos === true;
+        const next = offList.filter(x => x !== studentId).concat(want ? [studentId] : []);
+        if (set) await sb('PATCH', 'social_settings?school_id=eq.' + encodeURIComponent(schoolId), { no_photo_ids: next, updated_at: new Date().toISOString() });
+        else await sb('POST', 'social_settings', { school_id: schoolId, no_photo_ids: next });
+        return res.status(200).json({ ok: true, opted_out: want });
+      }
+      if (action === 'photo_upload') {
+        if (body.consent !== true) return res.status(400).json({ ok: false, error: 'Please tick that the school may use the photo.' });
+        const m = String(body.data_url || '').match(/^data:image\/(jpeg|jpg);base64,(.+)$/);
+        if (!m) return res.status(400).json({ ok: false, error: 'Please choose a photo.' });
+        const buf = Buffer.from(m[2], 'base64');
+        if (buf.length > 700 * 1024) return res.status(400).json({ ok: false, error: 'That photo is too large.' });
+        const key = getServiceKey();
+        const path = schoolId + '/parent-photos/' + studentId + '-' + crypto.randomBytes(6).toString('hex') + '.jpg';
+        const h = { apikey: key, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' };
+        if (key.indexOf('eyJ') === 0) h.Authorization = 'Bearer ' + key;
+        const up = await fetch(SUPABASE_URL + '/storage/v1/object/icard-photos/' + path, { method: 'POST', headers: h, body: buf });
+        if (!up.ok) return res.status(500).json({ ok: false, error: 'Could not save the photo. Please try again.' });
+        // An earlier photo still waiting is replaced by this one
+        await sb('PATCH', 'parent_photos?school_id=eq.' + encodeURIComponent(schoolId) + '&student_id=eq.' + encodeURIComponent(studentId) + '&status=eq.pending', { status: 'replaced', decided_at: new Date().toISOString() });
+        await sb('POST', 'parent_photos', { school_id: schoolId, student_id: studentId, status: 'pending', path, consent: true });
+        // Choosing to share a photo takes the child off the "No photos" list
+        if (offList.indexOf(studentId) !== -1 && set) await sb('PATCH', 'social_settings?school_id=eq.' + encodeURIComponent(schoolId), { no_photo_ids: offList.filter(x => x !== studentId) });
+        return res.status(200).json({ ok: true, pending: true });
+      }
+      let hasPhoto = false;
+      try { hasPhoto = (await fetch(PHOTO_BUCKET + schoolId + '/students/' + studentId + '.jpg?t=' + Date.now(), { method: 'HEAD' })).ok; } catch (e) {}
+      let pending = false;
+      try { pending = (((await sb('GET', 'parent_photos?student_id=eq.' + encodeURIComponent(studentId) + '&school_id=eq.' + encodeURIComponent(schoolId) + '&status=eq.pending&select=id&limit=1')) || []).length) > 0; }
+      catch (e) { return res.status(200).json({ ok: true, not_setup: true }); }
+      return res.status(200).json({ ok: true, has_photo: hasPhoto, pending, opted_out: offList.indexOf(studentId) !== -1,
+        social: sch.has_social === true, name: String(me.full_name || '').trim().split(/\s+/)[0] });
+    }
+
     // ══ LIBRARY — books this child has borrowed and not returned (Nov 2026) ══
     if (action === 'library') {
       let rows = [];

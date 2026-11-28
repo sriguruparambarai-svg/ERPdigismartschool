@@ -277,6 +277,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
       <div id="bday-msg" style="font-size:13px;line-height:1.6;margin-top:6px;white-space:pre-line"></div>
     </div>
 
+    <!-- Child's photo from the parent (Nov 2026) — shown only while the school has no photo of the child -->
+    <div id="photo-card" style="display:none;background:#fff;border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:14px;padding:13px 14px;margin-bottom:14px"></div>
+
     <!-- Automatic fee reminder (api/fee-reminders.js) — shown while fees are still due -->
     <div id="feerem-card" onclick="openFees()" style="display:none;background:#fff;border:1px solid var(--border);border-left:4px solid #A32D2D;border-radius:14px;padding:13px 14px;margin-bottom:14px;cursor:pointer">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
@@ -783,6 +786,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initBusCard();
   loadVanMsgs();
   loadBirthday();
+  loadPhotoCard();
   loadFeeReminder();
   loadLibraryCard();
 });
@@ -1345,6 +1349,80 @@ async function loadBirthday() {
     document.getElementById('bday-msg').textContent = out.message || '';
     document.getElementById('bday-card').style.display = 'block';
   } catch (e) { /* no card if this fails */ }
+}
+
+// ══ CHILD'S PHOTO — the parent adds a recent photo; the office checks it (Nov 2026) ══
+let phData = null, phImg = '';
+function phTa() { try { return localStorage.getItem('parent_lang') === 'ta'; } catch (e) { return false; } }
+function phEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+async function loadPhotoCard() {
+  try {
+    const out = await parentApi('photo_status');
+    if (!out || !out.ok || out.not_setup || out.has_photo || out.opted_out) return;
+    phData = out; renderPhotoCard();
+  } catch (e) { /* no card if this fails */ }
+}
+function renderPhotoCard() {
+  const box = document.getElementById('photo-card'), d = phData, ta = phTa(), n = phEsc(d.name || '');
+  box.style.display = 'block';
+  if (d.pending) {
+    box.innerHTML = '<div style="font-weight:700;color:var(--maroon)">📸 ' + (ta ? 'புகைப்படம் அனுப்பப்பட்டது' : 'Photo sent') + '</div>'
+      + '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + (ta ? 'பள்ளி அலுவலகம் விரைவில் சரிபார்க்கும். நன்றி!' : 'The school office will check it soon. Thank you!') + '</div>';
+    return;
+  }
+  const why = d.social
+    ? (ta ? n + '-இன் தெளிவான சமீபத்திய புகைப்படம் (முகம் தெரியும்படி, முடிந்தால் பள்ளிச் சீருடையில்). பள்ளியின் பிறந்தநாள், சாதனையாளர் போஸ்டர்களிலும் அடையாள அட்டையிலும் வரும்.'
+          : 'A clear, recent photo of ' + n + ' (face visible, school uniform if possible). It will appear on the school\'s birthday and topper posters, and on the I-card.')
+    : (ta ? n + '-இன் தெளிவான சமீபத்திய புகைப்படம் (முகம் தெரியும்படி). பள்ளி அடையாள அட்டையில் வரும்.' : 'A clear, recent photo of ' + n + ' (face visible). It will be used on the school I-card.');
+  const agree = d.social
+    ? (ta ? 'இந்தப் புகைப்படத்தைப் பள்ளி தனது போஸ்டர்களிலும் Facebook / Instagram பக்கத்திலும் பயன்படுத்த ஒப்புக்கொள்கிறேன்.' : 'I agree the school may use this photo on its posters and its Facebook / Instagram page.')
+    : (ta ? 'இந்தப் புகைப்படத்தைப் பள்ளி அடையாள அட்டையிலும் பதிவுகளிலும் பயன்படுத்த ஒப்புக்கொள்கிறேன்.' : 'I agree the school may use this photo on the I-card and school records.');
+  box.innerHTML = '<div style="font-weight:700;color:var(--maroon);font-size:15px">📸 ' + (ta ? n + '-இன் புகைப்படத்தைச் சேர்க்கவும்' : 'Add ' + n + '\'s photo') + '</div>'
+    + '<div style="font-size:13px;color:var(--muted);margin-top:4px;line-height:1.5">' + why + '</div>'
+    + '<div style="display:flex;gap:12px;align-items:center;margin-top:10px">'
+    +   '<img id="ph-prev" alt="" style="width:72px;height:90px;object-fit:cover;border-radius:10px;border:2px solid var(--gold);display:' + (phImg ? 'block' : 'none') + '"' + (phImg ? ' src="' + phImg + '"' : '') + '>'
+    +   '<label style="background:var(--sandal-light);border:1px dashed var(--gold);border-radius:10px;padding:10px 14px;font-size:13px;font-weight:600;color:var(--maroon);cursor:pointer">'
+    +     (phImg ? (ta ? '🔄 வேறு புகைப்படம்' : '🔄 Choose another') : (ta ? '📷 புகைப்படம் தேர்வு' : '📷 Choose photo'))
+    +     '<input type="file" accept="image/*" id="ph-file" style="display:none" onchange="phPick(this)"></label></div>'
+    + '<label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin-top:10px;line-height:1.45"><input type="checkbox" id="ph-ok" style="margin-top:3px"> <span>' + agree + '</span></label>'
+    + '<button onclick="phSend()" id="ph-send" style="margin-top:10px;width:100%;background:var(--maroon);color:#fff;border:none;border-radius:10px;padding:11px;font-size:14px;font-weight:700;font-family:inherit;cursor:pointer">'
+    +   (ta ? 'புகைப்படத்தை அனுப்பு' : 'Send photo') + '</button>'
+    + (d.social ? '<div style="text-align:center;margin-top:8px"><a href="#" onclick="phOptOut();return false" style="font-size:12px;color:var(--muted)">'
+      + (ta ? 'என் குழந்தையின் புகைப்படத்தைச் சமூக ஊடகங்களில் போட வேண்டாம்' : 'Don\'t show my child\'s photo on social media') + '</a></div>' : '');
+}
+// A portrait face photo, 600 × 750, cut from the middle-top of the chosen picture
+function phPick(input) {
+  const f = input.files && input.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const W = 600, H = 750, c = document.createElement('canvas'); c.width = W; c.height = H;
+      const s = Math.max(W / img.width, H / img.height), w = img.width * s, h = img.height * s;
+      c.getContext('2d').drawImage(img, (W - w) / 2, h > H ? -(h - H) * 0.25 : (H - h) / 2, w, h);
+      phImg = c.toDataURL('image/jpeg', 0.85);
+      const ok = document.getElementById('ph-ok'), keep = ok && ok.checked;
+      renderPhotoCard(); if (keep) document.getElementById('ph-ok').checked = true;
+    };
+    img.onerror = () => showToastNative(phTa() ? 'இது புகைப்படம் அல்ல.' : 'That file is not a photo.');
+    img.src = r.result;
+  };
+  r.readAsDataURL(f);
+}
+async function phSend() {
+  const ta = phTa();
+  if (!phImg) { showToastNative(ta ? 'முதலில் புகைப்படத்தைத் தேர்வு செய்யவும்.' : 'Please choose a photo first.'); return; }
+  if (!document.getElementById('ph-ok').checked) { showToastNative(ta ? 'ஒப்புதல் பெட்டியைத் தேர்வு செய்யவும்.' : 'Please tick the box to agree.'); return; }
+  const b = document.getElementById('ph-send'); b.disabled = true; b.textContent = ta ? 'அனுப்புகிறது…' : 'Sending…';
+  const out = await parentApi('photo_upload', { data_url: phImg, consent: true });
+  if (out && out.ok) { phData.pending = true; phImg = ''; renderPhotoCard(); showToastNative(ta ? 'நன்றி! புகைப்படம் அனுப்பப்பட்டது.' : 'Thank you! Photo sent.'); }
+  else { b.disabled = false; b.textContent = ta ? 'புகைப்படத்தை அனுப்பு' : 'Send photo'; showToastNative((out && out.error) || 'Could not send. Please try again.'); }
+}
+async function phOptOut() {
+  const ta = phTa();
+  if (!confirm(ta ? 'உங்கள் குழந்தையின் புகைப்படம் பள்ளியின் Facebook / Instagram போஸ்டர்களில் வராது. சரியா?' : 'Your child\'s photo will not be shown on the school\'s Facebook / Instagram posters. OK?')) return;
+  const out = await parentApi('photo_optout', { no_photos: true });
+  if (out && out.ok) { document.getElementById('photo-card').style.display = 'none'; showToastNative(ta ? 'சரி, சேமிக்கப்பட்டது.' : 'Saved. We will not show the photo on social media.'); }
 }
 
 // ══ LIBRARY BOOK — what the child borrowed and when it goes back ══
