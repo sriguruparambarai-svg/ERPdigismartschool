@@ -42,7 +42,9 @@ const GRAPH = 'https://graph.facebook.com/' + GRAPH_VER;
 const BUCKET = 'social-posts';
 const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts',
                 'instagram_basic', 'instagram_content_publish', 'business_management',
-                'read_insights', 'instagram_manage_insights'];   // Nov 2026: reach numbers for the Results tab
+                'read_insights', 'instagram_manage_insights',     // Nov 2026: reach numbers for the Results tab
+                'pages_read_user_content', 'pages_manage_engagement', 'pages_messaging',
+                'instagram_manage_comments', 'instagram_manage_messages'];   // Nov 2026: 💬 Inbox (read + reply)
 
 function getServiceKey() { return process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; }
 function appId() { return process.env.META_APP_ID || ''; }
@@ -530,6 +532,42 @@ async function runSchedule() {
       }
     }
   } catch (e) { out.monthly_error = e.message; }
+
+  // 5. 💬 Inbox: a phone alert to the owner and principal for every new comment or message (Nov 2026)
+  try {
+    const I = require('./_inbox'), P = require('./_push');
+    const list = (await sb('GET', 'social_settings?meta_page_token=not.is.null&select=school_id&limit=300')) || [];
+    out.inbox = 0;
+    for (const row of list) {
+      if (Date.now() - started > 280000) break;
+      if (!(await isOn(row.school_id))) continue;
+      const s = await settingsOf(row.school_id); if (!s || !s.meta_page_token) continue;
+      const st = await I.readState(row.school_id);
+      const { items } = await I.fetchInbox(s);
+      const seen = new Set(st.seen || []);
+      const fresh = items.filter(it => !seen.has(it.key) && !st.done[it.key] && !it.answered);
+      st.seen = (st.seen || []).concat(items.map(i => i.key).filter(k => !seen.has(k)));
+      if (st.fresh) { await I.writeState(row.school_id, st); continue; }       // first look: remember what is there, no flood of alerts
+      if (fresh.length) {
+        const day = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+        const label = it => (it.platform === 'instagram' ? 'Instagram' : 'Facebook') + ' ' + (it.kind === 'message' ? 'message' : 'comment');
+        const send = fresh.length > 5 ? [{ many: true }] : fresh;
+        for (const it of send) {
+          const title = it.many ? '💬 ' + fresh.length + ' new comments / messages' : '💬 New ' + label(it);
+          const body = it.many ? 'Parents wrote on Facebook / Instagram. Open Social Media Posts → Inbox to reply.' : it.from + ': ' + String(it.text || '').slice(0, 140);
+          const kind = 'inbox:' + crypto.createHash('md5').update(it.many ? day + fresh[0].key : it.key).digest('hex').slice(0, 16);
+          await sb('POST', 'owner_alerts?on_conflict=school_id,kind,alert_date', [{ school_id: row.school_id, kind, alert_date: day, title, body, data: {} }],
+            { Prefer: 'return=minimal,resolution=ignore-duplicates' }).catch(() => null);
+          if (P.pushReady()) {
+            const subs = ((await P.ownerSubs(row.school_id, 'owner')) || []).concat((await P.ownerSubs(row.school_id, 'principal')) || []);
+            if (subs.length) await P.sendToSubs(subs, () => ({ title, body, tag: kind, url: 'https://erp.digismartschool.com/pages/social-posts.html#inbox' }), false).catch(() => null);
+          }
+          out.inbox++;
+        }
+      }
+      await I.writeState(row.school_id, st);
+    }
+  } catch (e) { out.inbox_error = e.message; }
   return out;
 }
 

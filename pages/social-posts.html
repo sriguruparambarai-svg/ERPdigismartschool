@@ -129,6 +129,7 @@ textarea.form-control{font-family:inherit}
           <div class="tab full-only" data-tab="photos" onclick="switchTab('photos')">📥 Photos from Teachers <span class="cnt" id="cnt-photos">0</span></div>
           <div class="tab full-only" data-tab="wait" onclick="switchTab('wait')">⏳ Check & Approve <span class="cnt" id="cnt-wait">0</span></div>
           <div class="tab full-only" data-tab="ready" onclick="switchTab('ready')">✅ Ready to Post <span class="cnt" id="cnt-ready">0</span></div>
+          <div class="tab full-only" data-tab="inbox" onclick="switchTab('inbox')">💬 Inbox <span class="badge hidden" id="inbox-badge" style="background:var(--maroon);color:#fff;border-radius:10px;padding:1px 8px;font-size:11px;margin-left:4px">0</span></div>
           <div class="tab full-only" data-tab="cal" onclick="switchTab('cal')">📅 Calendar</div>
           <div class="tab full-only" data-tab="results" onclick="switchTab('results')">📊 Results</div>
           <div class="tab full-only" data-tab="done" onclick="switchTab('done')">📚 Posted</div>
@@ -219,6 +220,19 @@ textarea.form-control{font-family:inherit}
             Afterwards tap <b>✓ I have posted it</b>.
           </div>
           <div id="ready-list"></div>
+        </div>
+
+        <!-- ══ INBOX (Nov 2026) — comments and messages from Facebook / Instagram ══ -->
+        <div id="tab-inbox" class="hidden">
+          <div class="card">
+            <div class="cal-head">
+              <div style="display:flex;gap:6px"><button class="btn btn-primary btn-sm" id="ib-f-wait" onclick="ibFilter('wait')">Waiting</button><button class="btn btn-secondary btn-sm" id="ib-f-all" onclick="ibFilter('all')">All</button></div>
+              <button class="btn btn-secondary btn-sm" onclick="loadInbox()">🔄 Refresh</button>
+            </div>
+            <div id="ib-note"></div>
+            <div id="ib-list"></div>
+            <div class="help" style="margin-top:10px">Comments on your last posts and messages to your Page and Instagram. Reply as the school, or press <b>➕ Add to Enquiries</b> for admission questions. The owner and principal get a phone alert for each new one.</div>
+          </div>
         </div>
 
         <!-- ══ CALENDAR (Nov 2026) ══ -->
@@ -375,10 +389,11 @@ async function call(action, extra) {
 
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
-  ['new','festival','daily','sposters','mine','photos','wait','ready','cal','results','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
+  ['new','festival','daily','sposters','mine','photos','wait','ready','inbox','cal','results','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
   if (name === 'settings') loadStudents();
   if (name === 'cal') renderCalendar();
   if (name === 'results') loadResults(false);
+  if (name === 'inbox') loadInbox();
   if (name === 'festival' && window.FW) FW.open();
   if (name === 'daily' && window.DP) DP.open();
   if (name === 'sposters' && window.SPo) SPo.open();
@@ -1491,6 +1506,82 @@ window.SP = {
   }
 };
 
+// ── 💬 Inbox (Nov 2026) — api/social-inbox.js ──
+let ibItems = [], ibShow = 'wait', ibBusy = false;
+async function ibCall(action, extra) {
+  const r = await fetch('/api/social-inbox', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ action, token: token(), by: (typeof STAFF_NAME !== 'undefined' && STAFF_NAME) ? STAFF_NAME : 'Office' }, extra || {})) });
+  let d; try { d = await r.json(); } catch (e) { throw new Error('Inbox is not installed yet (' + r.status + ').'); }
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function ibFilter(f) { ibShow = f; document.getElementById('ib-f-wait').className = 'btn btn-sm ' + (f === 'wait' ? 'btn-primary' : 'btn-secondary'); document.getElementById('ib-f-all').className = 'btn btn-sm ' + (f === 'all' ? 'btn-primary' : 'btn-secondary'); renderInbox(); }
+function ibBadge(n) { const b = document.getElementById('inbox-badge'); if (!b) return; b.textContent = n; b.classList.toggle('hidden', !n); }
+async function loadInbox(quiet) {
+  if (!meta.connected || level !== 'full') { if (!quiet) document.getElementById('ib-note').innerHTML = '<div class="help">Connect Facebook & Instagram in <a href="#" onclick="switchTab(\'settings\');return false">Settings</a> to see comments and messages.</div>'; return; }
+  if (!quiet) document.getElementById('ib-list').innerHTML = '<div class="help">Loading comments and messages…</div>';
+  try {
+    const d = await ibCall('list');
+    ibItems = d.items || []; ibBadge(d.waiting || 0);
+    const names = { fb_comments: 'Facebook comments', ig_comments: 'Instagram comments', fb_messages: 'Facebook messages', ig_messages: 'Instagram messages' };
+    const missing = Object.keys(d.perms || {}).filter(k => d.perms[k] === 'permission').map(k => names[k]);
+    document.getElementById('ib-note').innerHTML = missing.length
+      ? '<div class="sched on" style="margin:0 0 12px"><span>🔐 Facebook has not given permission for: <b>' + esc(missing.join(', ')) + '</b>. Add the inbox permissions in the Meta app, then press <b>Connect again</b>.</span><button class="btn btn-primary btn-sm" onclick="connectMeta()">🔄 Connect again</button></div>' : '';
+    if (!quiet) renderInbox();
+  } catch (e) { if (!quiet) document.getElementById('ib-list').innerHTML = '<div class="help" style="color:#B3261E">⚠️ ' + esc(e.message) + '</div>'; }
+}
+function ibAgo(t) { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
+function renderInbox() {
+  const list = ibItems.filter(i => ibShow === 'all' || i.waiting);
+  document.getElementById('ib-list').innerHTML = list.length ? list.map(it => {
+    const k = esc(it.key), icon = it.platform === 'instagram' ? '📸' : '📘', what = it.kind === 'message' ? 'message' : 'comment';
+    const state = it.enquiry ? '<span class="pill" style="background:#E8F5EB;color:#2D7A3A">✓ In Enquiries</span>' : it.replied ? '<span class="pill" style="background:#E8F5EB;color:#2D7A3A">✓ Replied</span>'
+      : it.answered ? '<span class="pill" style="background:#E8F5EB;color:#2D7A3A">✓ Answered in app</span>' : it.done ? '<span class="pill">Done</span>' : '<span class="pill st-sched">Waiting</span>';
+    return '<div class="post" id="ib-' + k.replace(/[^\w-]/g, '_') + '">'
+      + '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><div><b>' + icon + ' ' + esc(it.from) + '</b> <span class="help" style="display:inline">· ' + esc((it.platform === 'instagram' ? 'Instagram ' : 'Facebook ') + what) + ' · ' + esc(ibAgo(it.time)) + '</span></div>' + state + '</div>'
+      + '<div class="caption-view" style="margin-top:8px">' + esc(it.text || '(no text — a photo or sticker)') + '</div>'
+      + (it.post ? '<div class="help">On the post: "' + esc(it.post) + '…"</div>' : '')
+      + '<div class="actions" style="flex-wrap:wrap;gap:6px">'
+      +   (it.can_reply ? '<button class="btn btn-primary btn-sm" onclick="ibOpen(\'' + k + '\',\'reply\')">↩ Reply</button>' : '<span class="help">Older than 24 hours — reply in the app</span>')
+      +   (it.enquiry ? '' : '<button class="btn btn-gold btn-sm" onclick="ibOpen(\'' + k + '\',\'enq\')">➕ Add to Enquiries</button>')
+      +   (it.done ? '<button class="btn btn-secondary btn-sm" onclick="ibDone(\'' + k + '\',true)">↺ Bring back</button>' : '<button class="btn btn-secondary btn-sm" onclick="ibDone(\'' + k + '\',false)">✓ Mark done</button>')
+      +   (it.link ? '<a class="btn btn-secondary btn-sm" href="' + esc(it.link) + '" target="_blank" rel="noopener">Open ↗</a>' : '')
+      + '</div>'
+      + '<div class="hidden" data-ibbox="reply" data-key="' + k + '" style="margin-top:8px"><textarea class="form-control" rows="2" maxlength="1000" placeholder="Type the reply… e.g. Thank you! Admissions for LKG are open. Please call 93844 20431 or fill the enquiry form."></textarea>'
+      +   '<button class="btn btn-primary btn-sm" style="margin-top:6px" onclick="ibReply(\'' + k + '\')">Send reply</button></div>'
+      + '<div class="hidden" data-ibbox="enq" data-key="' + k + '" style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px">'
+      +   '<input class="form-control" data-e="parent_name" placeholder="Parent name" value="' + esc(String(it.from).replace(/^@/, '')) + '">'
+      +   '<input class="form-control" data-e="mobile" placeholder="Mobile (if known)" inputmode="numeric">'
+      +   '<input class="form-control" data-e="child_name" placeholder="Child name">'
+      +   '<input class="form-control" data-e="class_wanted" placeholder="Class wanted, e.g. LKG">'
+      +   '<button class="btn btn-gold btn-sm" onclick="ibEnquiry(\'' + k + '\')">Save to Enquiries</button></div>'
+      + '</div>';
+  }).join('') : '<div class="empty" style="padding:24px;text-align:center;color:var(--text-muted)">' + (ibShow === 'wait' ? '🎉 Nothing waiting. All comments and messages are handled.' : 'No comments or messages on the last posts.') + '</div>';
+}
+function ibBox(key, kind) { return document.querySelector('[data-ibbox="' + kind + '"][data-key="' + CSS.escape(key) + '"]'); }
+function ibOpen(key, kind) { ['reply', 'enq'].forEach(k => { const b = ibBox(key, k); if (b) b.classList.toggle('hidden', k !== kind || !b.classList.contains('hidden')); }); const b = ibBox(key, kind); if (b && !b.classList.contains('hidden')) { const f = b.querySelector('textarea,input'); if (f) f.focus(); } }
+async function ibReply(key) {
+  const b = ibBox(key, 'reply'), text = b.querySelector('textarea').value.trim();
+  if (text.length < 2) { showToast('⚠️ Please type the reply.', 'error'); return; }
+  if (ibBusy) return; ibBusy = true; showLoading('Sending the reply…');
+  try { await ibCall('reply', { key, text }); hideLoading(); showToast('✓ Reply sent as the school.', 'success'); await loadInbox(); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  ibBusy = false;
+}
+async function ibEnquiry(key) {
+  const b = ibBox(key, 'enq'), v = f => b.querySelector('[data-e="' + f + '"]').value.trim();
+  const entry = { parent_name: v('parent_name'), mobile: v('mobile'), child_name: v('child_name'), class_wanted: v('class_wanted') };
+  if (ibBusy) return; ibBusy = true; showLoading('Adding to Admission Enquiries…');
+  try { const d = await ibCall('enquiry', { key, entry }); hideLoading(); showToast(d.existed ? 'Already in Enquiries.' : '✓ Added to Admission Enquiries' + (entry.mobile ? '.' : ' — remember to ask for the phone number.'), 'success'); await loadInbox(); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  ibBusy = false;
+}
+async function ibDone(key, undo) {
+  try { await ibCall('done', { key, undo: !!undo }); const it = ibItems.find(i => i.key === key); if (it) { it.done = !undo; it.waiting = !it.done && !it.enquiry && !it.replied && !it.answered; }
+    ibBadge(ibItems.filter(i => i.waiting).length); renderInbox(); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+
 // ── Results (Nov 2026) ──
 let resMonth = null, resBusy = false;
 function ymOf(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
@@ -1673,6 +1764,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (m) showToast('⚠️ Facebook: ' + decodeURIComponent(m[1]), 'error');
     if (/meta/.test(h)) { history.replaceState(null, '', location.pathname); switchTab('settings'); }
     await loadMeta();
+    if (h === '#inbox') { history.replaceState(null, '', location.pathname); switchTab('inbox'); }
+    else loadInbox(true);              // the 💬 Inbox number on the tab
   }
   await loadPosts();
 });
