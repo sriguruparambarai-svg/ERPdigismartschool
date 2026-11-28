@@ -460,12 +460,17 @@ async function writeMessage(schoolName, theme, language, history) {
       break;
     }
     if (!r.ok) throw new Error('AI could not write the message right now (' + r.status + '). Please try again.');
-    let reply = '';
-    try { reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim(); } catch (e) {}
-    try { const a = reply.indexOf('{'), b = reply.lastIndexOf('}'); return JSON.parse(reply.slice(a, b + 1)); } catch (e) { return null; }
+    let reply = '', d = null;
+    try { d = JSON.parse(raw); reply = (d.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim(); } catch (e) {}
+    try { const a = reply.indexOf('{'), b = reply.lastIndexOf('}'); return JSON.parse(reply.slice(a, b + 1)); }
+    catch (e) { why = (d && d.stop_reason === 'max_tokens') ? 'the reply was cut off' : 'the reply was not in the right form'; return null; }
   };
-  let t = await ask(prompt, 1400);
-  if (!t) throw new Error('AI wrote something unreadable. Please press "New message".');
+  // Tamil takes many more AI "tokens" than English, so the room for the reply is generous (Nov 2026: 1400 was cut off).
+  // One quiet second try before giving up.
+  let why = '';
+  let t = await ask(prompt, 3000);
+  if (!t) t = await ask(prompt + '\n\nIMPORTANT: reply with ONE valid JSON object only — no notes before or after it, no code fences.', 3500);
+  if (!t) throw new Error('AI wrote something unreadable (' + (why || 'unknown') + '). Please press "New message".');
   // Second look by a Tamil editor: fix grammar, spelling and flow, make the ending a real saying (Oct 2026 — the first drafts read clipped)
   if (L === 'ta') {
     const keys = ['title_ta', 'body_ta', 'punch_ta', 'quote_ta', 'end_ta', 'caption_ta'];
@@ -478,7 +483,7 @@ async function writeMessage(schoolName, theme, language, history) {
       + 'end_ta must read like a பொன்மொழி — memorable, balanced, with a turn or contrast; '
       + 'read every line once more as a parent would: no line may carry an unintended or negative meaning (for example "வீட்டை விட்டு ஓடியது" reads as running away from home) — rephrase any such line; '
       + 'quote_ta stays in natural spoken Tamil (or stays "" if empty); caption_ta natural Tamil. Avoid English words unless no common Tamil word exists. '
-      + 'Reply with JSON only, same keys:\n' + JSON.stringify(draft), 1200, EDITOR_MODEL).catch(() => null);
+      + 'Reply with JSON only, same keys:\n' + JSON.stringify(draft), 2500, EDITOR_MODEL).catch(() => null);
     if (fixed) keys.forEach(k => { if (fixed[k] !== undefined && (Array.isArray(fixed[k]) ? fixed[k].length : String(fixed[k] || '').trim() || k === 'quote_ta')) t[k] = fixed[k]; });
   }
   const lines = (v, n, m) => (Array.isArray(v) ? v : String(v || '').split('\n')).map(x => str(x, m)).filter(Boolean).slice(0, n);
