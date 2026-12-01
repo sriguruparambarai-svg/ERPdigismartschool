@@ -524,6 +524,22 @@ module.exports = async (req, res) => {
     }
 
     // ══ LIBRARY — books this child has borrowed and not returned (Nov 2026) ══
+    // ══ Dec 2026 (DigiSmart Grow): this family's own referral link, to share with friends ══
+    if (action === 'referral') {
+      const sch = ((await sb('GET', 'schools?school_id=eq.' + encodeURIComponent(schoolId) + '&select=name,has_social,has_tamil_msgs&limit=1')) || [])[0] || {};
+      if (sch.has_social !== true) return res.status(200).json({ ok: true, off: true });
+      const me = ((await sb('GET', 'students?id=eq.' + encodeURIComponent(studentId) + '&school_id=eq.' + encodeURIComponent(schoolId) + '&select=full_name,father_name,mother_name,mobile&limit=1')) || [])[0];
+      let d = String((me && me.mobile) || '').replace(/\D/g, '');
+      if (d.length > 10 && d.startsWith('91')) d = d.slice(2);
+      if (!me || !/^[6-9]\d{9}$/.test(d)) return res.status(200).json({ ok: true, off: true });
+      try {
+        const R = require('./_referral');
+        const code = await R.ensure(sb, schoolId, d, String(me.father_name || me.mother_name || '').trim().slice(0, 60), String(me.full_name || '').trim().slice(0, 60));
+        const link = R.link(schoolId, code), name = String(sch.name || 'our school');
+        return res.status(200).json({ ok: true, link, school: name, text: R.shareText(name, link, false), text_ta: R.shareText(name, link, true) });
+      } catch (e) { return res.status(200).json({ ok: true, off: true }); }
+    }
+
     if (action === 'library') {
       let rows = [];
       try {

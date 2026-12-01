@@ -235,7 +235,7 @@ async function send() {
   btn.disabled = true; btn.textContent = t('sending');
   try {
     const d = await post({
-      action:'submit', school: SCHOOL, src: SRC,
+      action:'submit', school: SCHOOL, src: SRC, r: (params.get('r') || '').trim() || undefined,
       website: document.getElementById('website').value,
       entry: {
         parent_name: parent, mobile: mobile, child_name: child,

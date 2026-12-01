@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Parent referrals — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.tab-bar{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:18px;flex-wrap:wrap}
+.tab{padding:9px 14px;font-size:13px;cursor:pointer;color:var(--text-muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.active{color:var(--maroon);border-bottom-color:var(--maroon);font-weight:600}
+.tab .cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:var(--maroon);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.hidden{display:none}
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.row{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid #F1E9DF;flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.row .who{flex:1;min-width:200px;font-size:14px}.row .who small{display:block;color:#8A7F76;font-size:12px}
+.btn-wa{background:#25D366;color:#fff;border:0}.btn-wa:hover{background:#1EB257;color:#fff}
+.ask{background:#FFFBF1;border:1px dashed var(--gold);border-radius:10px;padding:6px 10px;font-size:13px;display:flex;gap:8px;align-items:center}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.filters button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.filters button.on{background:var(--maroon);color:#fff;border-color:var(--maroon)}
+.fam{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#FFFCF8}
+.fam .top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.fam .num{display:flex;gap:6px}.fam .num span{background:#F7EDE3;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:600;color:var(--maroon)}
+.fam ul{margin:8px 0 0 0;padding-left:18px;font-size:13px;color:#5C534B}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px 16px}.kpi small{color:#8A7F76;font-size:12px;font-weight:600}.kpi b{display:block;font-size:26px;color:var(--maroon)}
+@media(max-width:760px){.kpis{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">🤝 Parent referrals</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="tab-bar">
+        <div class="tab active" data-tab="who" onclick="switchTab('who')">🏆 Who recommended us</div>
+        <div class="tab" data-tab="thank" onclick="switchTab('thank')">🙏 Say thank you <span class="cnt" id="cnt-thank">0</span></div>
+        <div class="tab" data-tab="send" onclick="switchTab('send')">📤 Send families their link</div>
+      </div>
+      <div id="tab-who"><div class="box"><div class="help">Loading…</div></div></div>
+      <div id="tab-thank" class="hidden"></div>
+      <div id="tab-send" class="hidden"></div>
+    </div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let D = null, asking = {}, q = '';
+const TABS = ['who', 'thank', 'send'];
+const STAGE = { new: 'New', called: 'Called', visited: 'Visited', applied: 'Applied', admitted: '🎓 Admitted', lost: 'Not joining' };
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow-reviews', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function switchTab(n) {
+  if (TABS.indexOf(n) === -1) n = 'who';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === n));
+  TABS.forEach(x => document.getElementById('tab-' + x).classList.toggle('hidden', x !== n));
+  if (location.hash !== '#' + n) history.replaceState(null, '', location.pathname + '#' + n);
+}
+async function openWa(getter, key) {
+  const win = window.open('about:blank', '_blank');
+  try { const d = await getter(); if (win) win.location.href = d.wa; else location.href = d.wa; asking[key] = 1; render(); }
+  catch (e) { if (win) win.close(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function render() {
+  const T = D.totals, fams = D.families.filter(f => f.enquiries);
+  document.getElementById('tab-who').innerHTML = '<div class="kpis"><div class="kpi"><small>👪 Families who recommended</small><b>' + T.families + '</b></div>'
+    + '<div class="kpi"><small>📋 Enquiries from referrals</small><b>' + T.enquiries + '</b></div><div class="kpi"><small>🎓 Admitted from referrals</small><b>' + T.admitted + '</b></div></div>'
+    + '<div class="box"><h3>🏆 Who recommended us</h3><div class="help">Every family has its own link. When a friend enquires through it, the enquiry is marked as <b>Parent referral</b> and shows here. '
+    + 'Parents also find their link in the <b>parent app</b> ("Know a family looking for a school?").</div></div>'
+    + (fams.length ? fams.map(f => '<div class="fam"><div class="top"><div style="flex:1"><b>' + esc(f.name || 'Parent') + '</b>' + (f.child ? ' · parent of ' + esc(f.child) : '') + ' <span style="color:#8A7F76;font-size:12px">📞 ' + esc(f.mobile) + '</span></div>'
+        + '<div class="num"><span>' + f.enquiries + ' enquir' + (f.enquiries > 1 ? 'ies' : 'y') + '</span>' + (f.visited ? '<span>' + f.visited + ' visited</span>' : '') + (f.admitted ? '<span>🎓 ' + f.admitted + ' joined</span>' : '') + '</div></div>'
+        + '<ul>' + f.people.map(p => '<li>' + esc(p.parent || 'Parent') + (p.child ? ' — ' + esc(p.child) : '') + (p.class ? ' (' + esc(p.class) + ')' : '') + ' · ' + esc(STAGE[p.stage] || p.stage) + (p.thanked ? ' · thanked ✓' : '') + '</li>').join('') + '</ul></div>').join('')
+      : '<div class="box"><div class="help">No referrals yet. Send families their link from the 📤 tab — the best time is right after admission, results or a happy event.</div></div>');
+
+  document.getElementById('cnt-thank').textContent = D.thank.length;
+  document.getElementById('tab-thank').innerHTML = '<div class="box"><h3>🙏 Say thank you</h3><div class="help">A child joined because a family recommended you. A warm thank-you message keeps them recommending. (You decide any gift yourself.)</div>'
+    + (D.thank.length ? D.thank.map(t => { const k = 't' + t.id; return '<div class="row"><div class="who"><b>' + esc(t.name || 'Parent') + '</b> recommended <b>' + esc(t.new_child || t.new_parent || 'a family') + '</b>, who has joined<small>📞 ' + esc(t.mobile) + '</small></div>'
+        + (asking[k] ? '<div class="ask">Sent? <button class="btn btn-primary btn-sm" onclick="thanked(\'' + t.code + '\',\'' + esc(t.id) + '\')">✓ Yes</button><button class="btn btn-secondary btn-sm" onclick="delete asking[\'' + k + '\'];render()">Not now</button></div>'
+          : '<button class="btn btn-wa btn-sm" onclick="openWa(()=>api(\'ref_thank_text\',{code:\'' + t.code + '\',id:\'' + esc(t.id) + '\'}),\'' + k + '\')">💬 Thank on WhatsApp</button>') + '</div>'; }).join('')
+      : '<div class="help" style="padding:10px 0">Nothing to thank for right now.</div>') + '</div>';
+
+  const list = D.people.filter(p => !q || (p.name + ' ' + p.child + ' ' + p.mobile).toLowerCase().indexOf(q.toLowerCase()) !== -1);
+  document.getElementById('tab-send').innerHTML = '<div class="box"><h3>📤 Send families their own link</h3><div class="help">One WhatsApp message gives the family their link and asks them to share it with friends looking for a school' + (D.school ? '' : '') + '. Ask happy families first.</div>'
+    + '<input class="form-control" style="margin-top:10px" placeholder="Search name or mobile" value="' + esc(q) + '" oninput="q=this.value;render();this.focus();this.setSelectionRange(this.value.length,this.value.length)">'
+    + list.slice(0, 60).map(p => { const k = 's' + p.mobile; return '<div class="row"><div class="who"><b>' + esc(p.name || 'Parent') + '</b>' + (p.child ? ' · ' + esc(p.child) : '') + (p.class ? ' · ' + esc(p.class) : '') + '<small>📞 ' + esc(p.mobile) + (p.sent ? ' · has a link' : '') + '</small></div>'
+        + (asking[k] ? '<div class="ask">Sent? <button class="btn btn-primary btn-sm" onclick="delete asking[\'' + k + '\'];sentLink(\'' + p.mobile + '\')">✓ Yes</button></div>'
+          : '<button class="btn btn-wa btn-sm" onclick="openWa(()=>api(\'ref_text\',{mobile:\'' + p.mobile + '\',name:' + esc(JSON.stringify(p.name)) + ',child:' + esc(JSON.stringify(p.child)) + '}),\'' + k + '\')">💬 Send link on WhatsApp</button>') + '</div>'; }).join('')
+    + (list.length > 60 ? '<div class="help" style="margin-top:8px">Showing 60 of ' + list.length + ' — search to find others.</div>' : '') + '</div>';
+}
+function sentLink(m) { const p = D.people.find(x => x.mobile === m); if (p) p.sent = true; render(); }
+async function thanked(code, id) {
+  try { await api('ref_thanked', { code, id }); delete asking['t' + id]; await load(true); showToast('Noted.', 'success'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function load(keep) {
+  try { D = await api('ref_get'); render(); if (!keep) switchTab((location.hash || '').replace('#', '')); }
+  catch (e) { document.getElementById('tab-who').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  load();
+});
+window.addEventListener('hashchange', () => switchTab((location.hash || '').replace('#', '')));
+</script>
+</body>
+</html>

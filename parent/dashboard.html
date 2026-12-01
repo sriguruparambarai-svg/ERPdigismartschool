@@ -279,6 +279,8 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 
     <!-- Child's photo from the parent (Nov 2026) — shown only while the school has no photo of the child -->
     <div id="photo-card" style="display:none;background:#fff;border:1px solid var(--border);border-left:4px solid var(--gold);border-radius:14px;padding:13px 14px;margin-bottom:14px"></div>
+    <!-- Dec 2026 (DigiSmart Grow): the family's own link to recommend the school -->
+    <div id="ref-card" style="display:none;background:#fff;border:1px solid var(--border);border-left:4px solid #25D366;border-radius:14px;padding:13px 14px;margin-bottom:14px"></div>
 
     <!-- Automatic fee reminder (api/fee-reminders.js) — shown while fees are still due -->
     <div id="feerem-card" onclick="openFees()" style="display:none;background:#fff;border:1px solid var(--border);border-left:4px solid #A32D2D;border-radius:14px;padding:13px 14px;margin-bottom:14px;cursor:pointer">
@@ -787,6 +789,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadVanMsgs();
   loadBirthday();
   loadPhotoCard();
+  loadRefCard();
   loadFeeReminder();
   loadLibraryCard();
 });
@@ -1355,6 +1358,22 @@ async function loadBirthday() {
 let phData = null, phImg = '';
 function phTa() { try { return localStorage.getItem('parent_lang') === 'ta'; } catch (e) { return false; } }
 function phEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+// Dec 2026: "Know a family looking for a school?" — share the school with this family's own link
+async function loadRefCard() {
+  try {
+    const d = await parentApi('referral');
+    if (!d || !d.ok || d.off || !d.link) return;
+    try { if (localStorage.getItem('ref_card_hide') === d.link) return; } catch (e) {}
+    const ta = phTa(), box = document.getElementById('ref-card');
+    const text = ta ? d.text_ta : d.text;
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;gap:8px"><div style="font-weight:700;color:var(--maroon);font-size:15px">🤝 ' + (ta ? 'பள்ளி தேடும் குடும்பத்தைத் தெரியுமா?' : 'Know a family looking for a school?') + '</div>'
+      + '<a href="#" onclick="hideRef(\'' + phEsc(d.link) + '\');return false" style="color:var(--muted);text-decoration:none;font-size:18px;line-height:1" aria-label="Close">×</a></div>'
+      + '<div style="font-size:13px;color:var(--muted);margin-top:4px;line-height:1.5">' + (ta ? 'இந்த இணைப்பை உங்கள் நண்பர்கள், உறவினர்களுடன் பகிருங்கள். அவர்கள் இதன் மூலம் விசாரித்தால், நீங்கள் பரிந்துரைத்தது பள்ளிக்குத் தெரியும்.' : 'Share your link with friends and relatives. When they enquire through it, the school will know you recommended us.') + '</div>'
+      + '<a href="https://wa.me/?text=' + encodeURIComponent(text) + '" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:10px;background:#25D366;color:#fff;border-radius:10px;padding:11px;font-size:14px;font-weight:700;text-decoration:none">💬 ' + (ta ? 'WhatsApp-ல் பகிர' : 'Share on WhatsApp') + '</a>';
+    box.style.display = 'block';
+  } catch (e) { /* no card if this fails */ }
+}
+function hideRef(link) { try { localStorage.setItem('ref_card_hide', link); } catch (e) {} document.getElementById('ref-card').style.display = 'none'; }
 async function loadPhotoCard() {
   try {
     const out = await parentApi('photo_status');

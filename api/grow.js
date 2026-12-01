@@ -160,6 +160,14 @@ module.exports = async (req, res) => {
         const happy = ((await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=eq.posted&posted_at=gte.' + enc(since3)
           + '&or=(' + enc('class_name.eq.Toppers,title.ilike.*sports*,title.ilike.*annual*,title.ilike.*result*') + ')&select=title&limit=1')) || [])[0];
         reviews = { link: !!g.review_link, pending, happy: happy ? str(happy.title, 60) || 'a happy event' : '' };
+        try {   // referrals to thank (step-grow-referrals.sql)
+          const joined = (await sb('GET', 'admission_enquiries?school_id=eq.' + enc(sid) + '&ref_code=not.is.null&stage=eq.admitted&select=id,ref_code&limit=500')) || [];
+          if (joined.length) {
+            const codes = (await sb('GET', 'referral_codes?school_id=eq.' + enc(sid) + '&select=code,thanked&limit=5000')) || [];
+            const th = {}; codes.forEach(c => { th[c.code] = (Array.isArray(c.thanked) ? c.thanked : []).map(String); });
+            reviews.to_thank = joined.filter(j => (th[j.ref_code] || []).indexOf(String(j.id)) === -1).length;
+          }
+        } catch (e) {}
       } catch (e) {}
       // Birthdays in the coming week (for the birthday posters)
       let birthdays = 0;

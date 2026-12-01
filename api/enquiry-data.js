@@ -202,11 +202,18 @@ module.exports = async (req, res) => {
         return res.status(429).json({ ok: false, error: 'Too many enquiries today. Please call the school.' });
       }
 
-      const src = SOURCES.indexOf(String(body.src || '')) !== -1 ? String(body.src) : 'website';
+      let src = SOURCES.indexOf(String(body.src || '')) !== -1 ? String(body.src) : 'website';
+      // Dec 2026 (Grow): a parent's own referral link → marked as their referral
+      let ref = null;
+      try {
+        if (require('./_referral').isCode(body.r)) ref = ((await sb('GET', 'referral_codes?code=eq.' + enc(body.r) + '&school_id=eq.' + enc(sid) + '&select=code,name,child&limit=1')) || [])[0] || null;
+      } catch (err) { ref = null; }
+      if (ref) src = 'referral';
+      const refNote = ref ? ' — recommended by ' + (ref.name || 'a parent') + (ref.child ? ' (parent of ' + ref.child + ')' : '') : '';
       const made = await sb('POST', TABLE, Object.assign({}, e, {
         school_id: sid, source: src, stage: 'new', next_call: today, created_by: 'Parent form',
-        history: [{ at: new Date().toISOString(), by: 'Parent form', stage: 'new', note: 'Enquiry form filled' }]
-      }));
+        history: [{ at: new Date().toISOString(), by: 'Parent form', stage: 'new', note: 'Enquiry form filled' + refNote }]
+      }, ref ? { ref_code: ref.code } : {}));
       return res.status(200).json(Object.assign({ ok: true }, await visitOffer(school, ((made || [])[0] || {}).id)));
     }
 

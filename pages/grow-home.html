@@ -87,6 +87,7 @@ function render(d) {
   if (fo && fo.to_check) t.push(todo('', '❓', '<b>' + n(fo.to_check) + '</b> visit' + (fo.to_check > 1 ? 's' : '') + ' to check', 'Did the family come? One tap each.', 'grow-followup.html#check', 'Check'));
   const rv = d.reviews;
   if (rv && rv.pending) t.push(todo('', '💬', '<b>' + n(rv.pending) + '</b> parent' + (rv.pending > 1 ? 's' : '') + ' wrote about the school', 'Read and approve — approved words go on your website.', 'grow-reviews.html#words', 'Read'));
+  if (rv && rv.to_thank) t.push(todo('ok', '🤝', '<b>' + n(rv.to_thank) + '</b> famil' + (rv.to_thank > 1 ? 'ies' : 'y') + ' to thank for a referral', 'A child joined because they recommended you.', 'grow-referrals.html#thank', 'Thank'));
   if (rv && rv.link && rv.happy) t.push(todo('ok', '⭐', 'Good time to ask for Google reviews', 'Parents are happy after ' + esc(rv.happy) + '.', 'grow-reviews.html#ask', 'Ask'));
   if (rv && !rv.link) t.push(todo('', '⭐', 'Add your Google review link', 'Then ask happy parents for reviews in one tap.', 'grow-reviews.html#ask', 'Add'));
   if (!so.facebook) t.push(todo('red', '🔗', 'Connect Facebook & Instagram', 'Needed for posting by itself.', 'social-posts.html#settings', 'Connect'));

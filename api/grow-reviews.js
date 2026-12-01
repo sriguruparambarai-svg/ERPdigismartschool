@@ -10,8 +10,14 @@
 //   POST { token, action: 'ask_text', mobile, name }        → { ok, text, wa }
 //   POST { token, action: 'asked', mobile }                 → { ok }
 //   POST { token, action: 't_set', id, status }             → { ok }   (approved · hidden · deleted)
+//   Referrals (step-grow-referrals.sql):
+//   POST { token, action: 'ref_get' }                       → { ok, families:[{code,name,child,mobile,link,enquiries,visited,admitted,people:[…]}], thank:[…], people:[…] }
+//   POST { token, action: 'ref_text', mobile, name, child } → { ok, text, wa, link }   (send a family their own link)
+//   POST { token, action: 'ref_thank_text', code, id }      → { ok, text, wa }
+//   POST { token, action: 'ref_thanked', code, id }         → { ok }
 
 const crypto = require('crypto');
+const REF = require('./_referral');
 const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const ERP = 'https://erp.digismartschool.com';
 const DAY = 86400000;
@@ -45,6 +51,8 @@ async function sb(method, path, bodyObj, extra) {
   let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
+    if (/referral_codes|ref_code/.test(msg) && /does not exist|schema cache|not find|column/i.test(msg))
+      throw new Error('Referrals are not set up yet. Please run step-grow-referrals.sql in Supabase once.');
     if (/testimonials|review_asks|review_link/.test(msg) && /does not exist|schema cache|not find|column/i.test(msg))
       throw new Error('Reviews are not set up yet. Please run step-grow-reviews.sql in Supabase once.');
     throw new Error(msg);
@@ -170,6 +178,62 @@ module.exports = async (req, res) => {
       await sb('POST', 'review_asks?on_conflict=school_id,mobile', { school_id: sid, mobile: m, asked_at: new Date().toISOString() }, { Prefer: 'resolution=merge-duplicates,return=minimal' });
       return res.status(200).json({ ok: true });
     }
+    // ══════ Parent referrals ══════
+    if (action === 'ref_get') {
+      const [codes, enq] = await Promise.all([
+        sb('GET', 'referral_codes?school_id=eq.' + enc(sid) + '&select=code,mobile,name,child,thanked,created_at&limit=5000'),
+        sb('GET', 'admission_enquiries?school_id=eq.' + enc(sid) + '&ref_code=not.is.null&select=id,ref_code,parent_name,child_name,class_wanted,stage,visit_status,created_at&order=created_at.desc&limit=3000')
+      ]);
+      const by = {}; (enq || []).forEach(e => { (by[e.ref_code] = by[e.ref_code] || []).push(e); });
+      const families = (codes || []).map(c => {
+        const list = by[c.code] || [], thanked = Array.isArray(c.thanked) ? c.thanked.map(String) : [];
+        return { code: c.code, name: str(c.name, 60), child: str(c.child, 60), mobile: c.mobile, link: REF.link(sid, c.code),
+          enquiries: list.length, visited: list.filter(e => e.visit_status === 'visited' || ['visited', 'applied', 'admitted'].indexOf(e.stage) !== -1).length,
+          admitted: list.filter(e => e.stage === 'admitted').length,
+          people: list.slice(0, 20).map(e => ({ id: e.id, parent: str(e.parent_name, 60), child: str(e.child_name, 60), class: str(e.class_wanted, 30), stage: e.stage, thanked: thanked.indexOf(String(e.id)) !== -1 })) };
+      }).sort((a, b) => b.enquiries - a.enquiries || b.admitted - a.admitted);
+      const thank = [];
+      families.forEach(f => f.people.forEach(p => { if (p.stage === 'admitted' && !p.thanked) thank.push({ code: f.code, id: p.id, name: f.name, mobile: f.mobile, new_parent: p.parent, new_child: p.child }); }));
+      // Everyone who can be sent a link: newly admitted + current parents (same list as reviews)
+      const [admitted, students] = await Promise.all([
+        sb('GET', 'admission_enquiries?school_id=eq.' + enc(sid) + '&stage=eq.admitted&select=parent_name,child_name,mobile&order=updated_at.desc&limit=500').catch(() => []),
+        sb('GET', 'students?school_id=eq.' + enc(sid) + '&status=eq.active&mobile=not.is.null&select=full_name,father_name,mother_name,class,section,mobile&limit=5000').catch(() => [])
+      ]);
+      const have = new Set((codes || []).map(c => c.mobile)), seen = new Set(), people = [];
+      (admitted || []).concat(students || []).forEach(x => {
+        const m = cleanMobile(x.mobile); if (!m || seen.has(m)) return; seen.add(m);
+        people.push({ mobile: m, name: str(x.parent_name || x.father_name || x.mother_name, 60), child: str(x.child_name || x.full_name, 60), class: [x.class, x.section].filter(Boolean).join(' '), sent: have.has(m) });
+      });
+      return res.status(200).json({ ok: true, school: str(school.name, 120), families, thank, people,
+        totals: { families: families.filter(f => f.enquiries).length, enquiries: (enq || []).length, admitted: (enq || []).filter(e => e.stage === 'admitted').length } });
+    }
+    if (action === 'ref_text') {
+      const m = cleanMobile(body.mobile);
+      if (!m) return res.status(400).json({ ok: false, error: 'This family has no correct mobile number.' });
+      const name = str(body.name, 60), code = await REF.ensure(sb, sid, m, name, str(body.child, 60)), lk = REF.link(sid, code), sch = str(school.name, 120);
+      const p = name || 'Parent';
+      let text = 'Dear ' + p + ', thank you for being part of the ' + sch + ' family! If a friend or relative is looking for a school for their child, please share this link with them. '
+        + 'When they enquire through it, we will know you recommended us: ' + lk;
+      if (school.has_tamil_msgs === true) text += '\n\nவணக்கம்' + (name ? ' ' + name : '') + ', ' + sch + ' குடும்பத்தில் இருப்பதற்கு நன்றி! உங்கள் நண்பர்களோ உறவினர்களோ தங்கள் குழந்தைக்குப் பள்ளி தேடினால், இந்த இணைப்பை அவர்களுடன் பகிருங்கள். '
+        + 'அவர்கள் இதன் மூலம் விசாரித்தால், நீங்கள் பரிந்துரைத்தது எங்களுக்குத் தெரியும்: ' + lk;
+      return res.status(200).json({ ok: true, text, wa: waLink(m, text), link: lk });
+    }
+    if (action === 'ref_thank_text' || action === 'ref_thanked') {
+      if (!REF.isCode(body.code) || !/^[a-zA-Z0-9-]{1,64}$/.test(String(body.id || ''))) return res.status(400).json({ ok: false, error: 'Invalid item.' });
+      const c = ((await sb('GET', 'referral_codes?code=eq.' + enc(body.code) + '&school_id=eq.' + enc(sid) + '&select=code,mobile,name,thanked&limit=1')) || [])[0];
+      const e = ((await sb('GET', 'admission_enquiries?id=eq.' + enc(body.id) + '&school_id=eq.' + enc(sid) + '&ref_code=eq.' + enc(body.code) + '&select=id,parent_name,child_name&limit=1')) || [])[0];
+      if (!c || !e) return res.status(404).json({ ok: false, error: 'Not found.' });
+      if (action === 'ref_thanked') {
+        const t = (Array.isArray(c.thanked) ? c.thanked : []).map(String).filter(x => x !== String(e.id)).concat([String(e.id)]).slice(-200);
+        await sb('PATCH', 'referral_codes?code=eq.' + enc(c.code) + '&school_id=eq.' + enc(sid), { thanked: t });
+        return res.status(200).json({ ok: true });
+      }
+      const sch = str(school.name, 120), who = str(e.child_name, 60) || str(e.parent_name, 60) || 'the family you recommended';
+      let text = 'Dear ' + (c.name || 'Parent') + ', a big thank you from ' + sch + '! ' + who + ' has joined our school because you recommended us. We are grateful for your trust. 🙏';
+      if (school.has_tamil_msgs === true) text += '\n\nவணக்கம்' + (c.name ? ' ' + c.name : '') + ', ' + sch + ' சார்பாக மனமார்ந்த நன்றி! நீங்கள் பரிந்துரைத்ததால் ' + who + ' எங்கள் பள்ளியில் சேர்ந்துள்ளார். உங்கள் நம்பிக்கைக்கு நன்றி. 🙏';
+      return res.status(200).json({ ok: true, text, wa: waLink(c.mobile, text) });
+    }
+
     if (action === 't_set') {
       const id = String(body.id || ''), st = String(body.status || '');
       if (!/^[0-9a-f-]{36}$/.test(id)) return res.status(400).json({ ok: false, error: 'Invalid item.' });
