@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Print designs — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="../js/grow-print-designs.js"></script>
+<style>
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.designs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.dz{background:#fff;border:2px solid var(--border);border-radius:14px;padding:14px;cursor:pointer;text-align:center}
+.dz:hover{border-color:var(--gold)}.dz.on{border-color:var(--maroon);background:#FBF1EC}
+.dz .i{font-size:30px}.dz b{display:block;color:var(--maroon);margin-top:4px}.dz small{color:#8A7F76;font-size:12px}
+.work{display:grid;grid-template-columns:400px 1fr;gap:16px;align-items:start}
+.lbl{font-size:12px;font-weight:600;color:#5C534B;margin:10px 0 4px}
+.pt{display:grid;grid-template-columns:1fr 1fr auto;gap:6px;margin-bottom:6px}
+.pt input{font-size:13px}
+.pics{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;max-height:220px;overflow:auto}
+.pics div{aspect-ratio:1;border-radius:8px;background:#EFE7DC center/cover;cursor:pointer;border:3px solid transparent;position:relative}
+.pics div.on{border-color:var(--maroon)}
+.pics div b{position:absolute;top:2px;left:2px;background:var(--maroon);color:#fff;border-radius:6px;font-size:11px;padding:0 5px}
+.stage{background:#E9E3DA;border-radius:14px;padding:16px;overflow:auto;max-height:82vh;position:sticky;top:12px}
+.stage .holder{transform-origin:top left}
+.stage iframe{border:0;background:transparent;display:block}
+.steps{background:#FFFBF1;border:1px dashed var(--gold);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.7;margin-top:10px}
+@media(max-width:1000px){.work{grid-template-columns:1fr}.designs{grid-template-columns:1fr 1fr}.stage{position:static}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">🖨 Print designs</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="designs" id="designs"></div>
+      <div class="work"><div id="editor"><div class="box"><div class="help">Loading…</div></div></div>
+        <div class="stage" id="stage"><div class="holder" id="holder"><iframe id="pv" title="Preview"></iframe></div></div></div>
+    </div>
+  </div>
+</div>
+<div id="qrtmp" style="position:absolute;left:-9999px"></div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let D = null;
+const st = { design: 'pamphlet', size: 'A4', bleed: true, year: '', headline_en: '', headline_ta: '', sub_en: '', sub_ta: '', cta_en: '', cta_ta: '', points: [], photos: [], qr: '' };
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function nextYear() { const n = new Date(), y = n.getFullYear() + (n.getMonth() >= 5 ? 1 : 0); return y + '–' + String(y + 1).slice(2); }
+function saveLocal() { try { localStorage.setItem('grow_print', JSON.stringify(Object.assign({}, st, { qr: '' }))); } catch (e) {} }
+function makeQr() {
+  const box = document.getElementById('qrtmp'); box.innerHTML = '';
+  new QRCode(box, { text: D.links[st.design], width: 600, height: 600, colorDark: '#2B110E', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+  const c = box.querySelector('canvas'); st.qr = c ? c.toDataURL('image/png') : '';
+}
+function allPhotos() {
+  const a = [].concat(D.photos, D.facilities.map(f => f.photo), D.post_photos).filter(Boolean);
+  return a.filter((u, i) => a.indexOf(u) === i).slice(0, 40);
+}
+
+function renderDesigns() {
+  document.getElementById('designs').innerHTML = Object.keys(GP.DESIGNS).map(k => { const g = GP.DESIGNS[k];
+    return '<div class="dz' + (st.design === k ? ' on' : '') + '" onclick="pickDesign(\'' + k + '\')"><div class="i">' + g.icon + '</div><b>' + g.label + '</b><small>' + g.sizes.map(s => GP.SIZE_LABEL[s]).join(' · ') + '</small></div>'; }).join('');
+}
+function pickDesign(k) {
+  st.design = k; if (GP.DESIGNS[k].sizes.indexOf(st.size) === -1) st.size = GP.DESIGNS[k].sizes[0];
+  makeQr(); renderDesigns(); renderEditor(); preview();
+}
+function renderEditor() {
+  const g = GP.DESIGNS[st.design], pics = allPhotos();
+  const need = st.design === 'flex' ? 3 : st.design === 'prospectus' ? 4 : 1;
+  document.getElementById('editor').innerHTML = '<div class="box"><h3>' + g.icon + ' ' + g.label + '</h3><div class="help">' + g.note + '</div>'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1"><div class="lbl">Size</div><select class="form-control" onchange="st.size=this.value;preview()">' + g.sizes.map(s => '<option value="' + s + '"' + (st.size === s ? ' selected' : '') + '>' + GP.SIZE_LABEL[s] + '</option>').join('') + '</select></div>'
+    + '<div style="flex:1"><div class="lbl">Academic year</div><input class="form-control" value="' + esc(st.year) + '" oninput="st.year=this.value;preview()"></div></div>'
+    + (st.design === 'pamphlet' || st.design === 'prospectus' ? '<label class="tick" style="display:block;margin-top:8px;font-weight:500"><input type="checkbox"' + (st.bleed ? ' checked' : '') + ' onchange="st.bleed=this.checked;preview()"> Add 3 mm bleed for the printer (recommended)</label>' : '')
+    + '</div>'
+
+    + '<div class="box"><h3>✍️ Words</h3><button class="btn btn-primary btn-sm" onclick="aiWrite()">✨ Write for me (English + Tamil)</button>'
+    + '<div class="lbl">Headline</div><input class="form-control" value="' + esc(st.headline_en) + '" oninput="st.headline_en=this.value;preview()">'
+    + '<input class="form-control ta" style="margin-top:4px" placeholder="Tamil" value="' + esc(st.headline_ta) + '" oninput="st.headline_ta=this.value;preview()">'
+    + '<div class="lbl">One line below the headline</div><input class="form-control" value="' + esc(st.sub_en) + '" oninput="st.sub_en=this.value;preview()">'
+    + '<div class="lbl">Selling points (English · Tamil)</div>' + st.points.map((p, i) => '<div class="pt"><input class="form-control" value="' + esc(p.en) + '" oninput="st.points[' + i + '].en=this.value;preview()"><input class="form-control" value="' + esc(p.ta) + '" oninput="st.points[' + i + '].ta=this.value;preview()"><button class="btn btn-secondary btn-sm" onclick="st.points.splice(' + i + ',1);renderEditor();preview()">✕</button></div>').join('')
+    + (st.points.length < 6 ? '<button class="btn btn-secondary btn-sm" onclick="st.points.push({en:\'\',ta:\'\'});renderEditor()">+ Add a point</button>' : '')
+    + '<div class="lbl">Closing line</div><div class="pt" style="grid-template-columns:1fr 1fr"><input class="form-control" value="' + esc(st.cta_en) + '" oninput="st.cta_en=this.value;preview()"><input class="form-control" value="' + esc(st.cta_ta) + '" oninput="st.cta_ta=this.value;preview()"></div>'
+    + '</div>'
+
+    + '<div class="box"><h3>📸 Photos</h3><div class="help">Tap to choose' + (need > 1 ? ' — number 1 is the big photo, then ' + (need - 1) + ' more' : ' the big photo') + '. Photos come from your School Website and posts.</div>'
+    + (pics.length ? '<div class="pics" style="margin-top:8px">' + pics.map(u => { const i = st.photos.indexOf(u); return '<div class="' + (i !== -1 ? 'on' : '') + '" style="background-image:url(\'' + esc(u) + '\')" onclick="pickPhoto(\'' + esc(u) + '\')">' + (i !== -1 ? '<b>' + (i + 1) + '</b>' : '') + '</div>'; }).join('') + '</div>'
+      : '<div class="help" style="margin-top:6px">No photos yet — add some on the <a href="school-website.html">School Website</a> page.</div>')
+    + '</div>'
+
+    + '<div class="box"><h3>⬇ Download for the printer</h3><button class="btn btn-gold" onclick="download()">🖨 Download print-ready PDF</button>'
+    + '<div class="steps">In the box that opens:<br>1. <b>Destination: Save as PDF</b><br>2. <b>More settings → Margins: None</b> and tick <b>Background graphics</b><br>3. Press <b>Save</b>, then send the PDF to the printer'
+    + (st.design === 'pamphlet' ? ' — tell them <b>both sides</b>' : st.design === 'prospectus' ? ' — tell them <b>8-page booklet, folded and stapled</b>' : ' — tell them the size: <b>' + GP.SIZE_LABEL[st.size] + '</b>') + '.</div>'
+    + '<div class="help" style="margin-top:8px">The QR code on this design is its own: enquiries from it show as <b>' + g.label + '</b> in Admission enquiries, so you can see which printed piece brings admissions.</div></div>';
+}
+function pickPhoto(u) {
+  const i = st.photos.indexOf(u);
+  if (i !== -1) st.photos.splice(i, 1); else { st.photos.push(u); if (st.photos.length > 8) st.photos.shift(); }
+  renderEditor(); preview();
+}
+let pvTimer = null;
+function preview() {
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(() => {
+    saveLocal();
+    const [W, H] = GP.size(st), pages = GP.DESIGNS[st.design].pages, f = document.getElementById('pv'), holder = document.getElementById('holder');
+    const px = W * 3.7795, ph = (H * 3.7795 + 23) * pages;
+    f.style.width = px + 'px'; f.style.height = ph + 'px';
+    const room = document.getElementById('stage').clientWidth - 32, k = Math.min(1, room / px);
+    holder.style.transform = 'scale(' + k + ')'; holder.style.width = px + 'px'; holder.style.height = (ph * k) + 'px';
+    f.srcdoc = GP.build(Object.assign({}, st, { data: D }));
+  }, 250);
+}
+async function aiWrite() {
+  try {
+    showLoading('Writing… (about 20 seconds)');
+    const s = D.school;
+    const d = await api('print_ai', { facts: { design: st.design, year: st.year, board: s.board, classes: s.classes, established: s.established, town: s.address,
+      highlights: D.highlights, facilities: D.facilities.map(f => f.title), about: D.about_en } });
+    hideLoading();
+    Object.assign(st, { headline_en: d.headline_en, headline_ta: d.headline_ta, sub_en: d.sub_en, sub_ta: d.sub_ta, cta_en: d.cta_en, cta_ta: d.cta_ta, points: d.points.slice(0, 6) });
+    renderEditor(); preview(); showToast('Written — change any word you like.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function download() {
+  const w = window.open('', '_blank');
+  if (!w) { showToast('Please allow pop-ups for this page, then try again.', 'error'); return; }
+  const html = GP.build(Object.assign({}, st, { data: D })).replace('</body>', '<script>(async()=>{try{await document.fonts.ready}catch(e){}'
+    + 'await Promise.all(Array.from(document.images).map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r})));'
+    + 'const urls=[];document.querySelectorAll(".ph").forEach(e=>{const m=(e.style.backgroundImage||"").match(/url\\("?(.*?)"?\\)/);if(m)urls.push(m[1])});'
+    + 'await Promise.all(urls.map(u=>new Promise(r=>{const i=new Image();i.onload=i.onerror=r;i.src=u})));setTimeout(()=>print(),400)})()<\/script></body>');
+  w.document.open(); w.document.write(html); w.document.close();
+}
+document.addEventListener('DOMContentLoaded', async () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  try {
+    D = await api('print_data');
+    let saved = null; try { saved = JSON.parse(localStorage.getItem('grow_print') || 'null'); } catch (e) {}
+    if (saved && saved.headline_en) Object.assign(st, saved);
+    if (!st.year) st.year = nextYear();
+    if (!st.headline_en) Object.assign(st, { headline_en: D.tagline || 'Where every child shines', sub_en: (D.school.board ? D.school.board + ' · ' : '') + (D.school.classes || ''),
+      points: D.highlights.slice(0, 6).map(h => ({ en: h, ta: '' })), cta_en: 'Visit us today', cta_ta: 'இன்றே வாருங்கள்' });
+    const pics = allPhotos(); st.photos = st.photos.filter(u => pics.indexOf(u) !== -1); if (!st.photos.length) st.photos = pics.slice(0, 4);
+    const want = (location.hash || '').replace('#', ''); if (GP.DESIGNS[want]) st.design = want;
+    pickDesign(st.design);
+  } catch (e) { document.getElementById('editor').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+});
+window.addEventListener('resize', preview);
+</script>
+</body>
+</html>

@@ -58,7 +58,8 @@ function token() { return sessionStorage.getItem('digismart_session_token') || '
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 const n = x => Number(x || 0).toLocaleString('en-IN');
 const SRC = { facebook: 'Facebook', instagram: 'Instagram', meta_ad: 'Facebook / Instagram ads', google: 'Google Maps', website: 'School website',
-  whatsapp: 'WhatsApp', walk_in: 'Walk-in / QR', phone: 'Phone call', referral: 'Parent referral', other: 'Other' };
+  whatsapp: 'WhatsApp', walk_in: 'Walk-in / QR', phone: 'Phone call', referral: 'Parent referral', other: 'Other',
+  pamphlet: 'Pamphlet', flex: 'Flex banner', prospectus: 'Prospectus', standee: 'Gate standee' };
 function trend(now, prev, word) {
   if (!prev) return '<span>' + word + '</span>';
   const d = now - prev;

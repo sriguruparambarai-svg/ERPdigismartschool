@@ -188,6 +188,64 @@ module.exports = async (req, res) => {
         students: students || 0, birthdays_week: birthdays, follow, reviews });
     }
 
+    // ══════ Print designs: everything a pamphlet / flex / prospectus / standee needs ══════
+    if (action === 'print_data') {
+      const site = ((await sb('GET', 'school_sites?school_id=eq.' + enc(sid) + '&select=*&limit=1').catch(() => [])) || [])[0] || {};
+      const full = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,city,district,classes&limit=1')) || [])[0] || {};
+      let logo = '';
+      try { const u = (((await sb('GET', 'icard_settings?school_id=eq.' + enc(sid) + '&select=logo_url&limit=1')) || [])[0] || {}).logo_url; if (/^https:\/\/[^\s"'<>]+$/.test(u || '')) logo = u; } catch (e) {}
+      const okPhoto = u => typeof u === 'string' && /^https:\/\/nkfxrbumhjztmdyepygt\.supabase\.co\/storage\/v1\/object\/public\/[^\s"'<>]+$/.test(u);
+      const photos = (Array.isArray(site.photos) ? site.photos : []).filter(okPhoto).slice(0, 24);
+      let posts = [];
+      try { posts = ((await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=eq.posted&photos_removed=is.false&class_name=neq.' + enc('Birthday Wishes')
+        + '&select=photos,note&order=posted_at.desc&limit=40')) || []).filter(p => !/^birthday:/.test(p.note || '')).map(p => (p.photos || [])[0]).filter(okPhoto).slice(0, 30); } catch (e) {}
+      let words = [];
+      try { words = ((await sb('GET', 'testimonials?school_id=eq.' + enc(sid) + '&status=eq.approved&consent=is.true&select=parent_name,child_class,body&order=approved_at.desc&limit=4')) || [])
+        .map(w => ({ name: str(w.parent_name, 80), cls: str(w.child_class, 40), text: String(w.body || '').slice(0, 400) })); } catch (e) {}
+      const list = v => Array.isArray(v) ? v : [];
+      const ERP = 'https://erp.digismartschool.com';
+      const links = {}; ['pamphlet', 'flex', 'prospectus', 'standee'].forEach(k => { links[k] = ERP + '/enquiry.html?s=' + enc(sid) + '&src=' + k; });
+      return res.status(200).json({ ok: true, school: { name: str(full.name, 120), logo, phone: str(site.phone || full.phone, 20), whatsapp: str(site.whatsapp, 20),
+          address: str(site.address, 300) || [full.city, full.district].filter(Boolean).join(', '), email: str(site.email, 120), timings: str(site.timings, 80),
+          board: str(site.board, 80), classes: str(site.classes || full.classes, 80), established: str(site.established, 20),
+          website: site.published ? (site.domain || 'erp.digismartschool.com/school/' + (site.slug || sid)) : '',
+          map: /^https:\/\/[^\s"'<>]+$/.test(site.map_url || '') ? site.map_url : '' },
+        about_en: str(site.about_en, 1500), about_ta: str(site.about_ta, 2500), tagline: str(site.tagline, 120),
+        highlights: list(site.highlights).map(h => str(h, 80)).filter(Boolean).slice(0, 8),
+        vision: str(site.vision, 600), mission: str(site.mission, 600),
+        principal: { name: str(site.principal_name, 80), role: str(site.principal_role, 40) || 'Principal', msg: str(site.principal_msg, 2000), photo: okPhoto(site.principal_photo) ? site.principal_photo : '' },
+        facilities: list(site.facilities).map(f => ({ title: str(f && f.title, 80), text: str(f && f.text, 300), photo: f && okPhoto(f.photo) ? f.photo : '' })).filter(f => f.title).slice(0, 12),
+        achievements: list(site.achievements).map(a => ({ title: str(a && a.title, 80), text: str(a && a.text, 300) })).filter(a => a.title).slice(0, 8),
+        photos, post_photos: posts, words, links });
+    }
+    if (action === 'print_ai') {
+      const f = body.facts || {};
+      const apiKey = process.env.ANTHROPIC_API_KEY;
+      if (!apiKey) return res.status(500).json({ ok: false, error: 'The AI key is not set.' });
+      const facts = { school: str(sch.name, 120), curriculum: str(f.board, 80), classes: str(f.classes, 80), since: str(f.established, 20), town: str(f.town, 80),
+        highlights: (Array.isArray(f.highlights) ? f.highlights : []).map(h => str(h, 80)).slice(0, 8), facilities: (Array.isArray(f.facilities) ? f.facilities : []).map(h => str(h, 80)).slice(0, 12),
+        about: str(f.about, 800), design: ['pamphlet', 'flex', 'prospectus', 'standee'].indexOf(f.design) !== -1 ? f.design : 'pamphlet', year: str(f.year, 20) };
+      const prompt = 'Write the words for a printed school admission ' + facts.design + ' for a school in a Tamil Nadu town. Facts (use only these; invent nothing — no ranks, results, numbers, awards or facilities that are not listed; no fees; never mention other schools; no "best school" claims):\n'
+        + JSON.stringify(facts, null, 1) + '\nTamil must be simple, natural everyday Tamil a parent understands (not word-by-word, not old literary Tamil).\n'
+        + 'Reply with JSON only: {"headline_en": under 7 words, "headline_ta": the same in Tamil, "sub_en": one line under 14 words, "sub_ta": the same in Tamil, '
+        + '"points": 6 items of {"en": under 6 words, "ta": the same in Tamil} taken from the facts, "cta_en": under 6 words (e.g. Visit us today), "cta_ta": the same in Tamil}';
+      for (const m of Array.from(new Set([process.env.DAILY_TEXT_MODEL || 'claude-sonnet-5-5', 'claude-sonnet-4-5']))) {
+        const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({ model: m, max_tokens: 2000, messages: [{ role: 'user', content: prompt }] }) });
+        const raw = await r.text();
+        if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) continue;
+        if (!r.ok) return res.status(502).json({ ok: false, error: 'AI could not write right now. Please try again.' });
+        try {
+          const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+          const d = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+          return res.status(200).json({ ok: true, headline_en: str(d.headline_en, 60), headline_ta: str(d.headline_ta, 120), sub_en: str(d.sub_en, 120), sub_ta: str(d.sub_ta, 220),
+            points: (Array.isArray(d.points) ? d.points : []).slice(0, 8).map(p => ({ en: str(p && p.en, 60), ta: str(p && p.ta, 120) })).filter(p => p.en),
+            cta_en: str(d.cta_en, 50), cta_ta: str(d.cta_ta, 100) });
+        } catch (e) { return res.status(502).json({ ok: false, error: 'AI wrote something unreadable. Please press Write again.' }); }
+      }
+      return res.status(502).json({ ok: false, error: 'AI is not available right now.' });
+    }
+
     // ══════ Students (Grow-only schools — the ERP add-on keeps its own student list) ══════
     if (action === 'students') {
       const n = await count('students?school_id=eq.' + enc(sid) + '&status=eq.active');

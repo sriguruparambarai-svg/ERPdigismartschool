@@ -28,7 +28,8 @@ const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const TABLE = 'admission_enquiries';
 const STAGES = ['new', 'called', 'visited', 'applied', 'admitted', 'lost'];
 const SOURCES = ['instagram', 'facebook', 'whatsapp', 'website', 'meta_ad',
-                 'walk_in', 'phone', 'referral', 'other'];
+                 'walk_in', 'phone', 'referral', 'other', 'google',
+                 'pamphlet', 'flex', 'prospectus', 'standee'];   // Dec 2026: Grow print designs
 const PUBLIC_DAILY_CAP = 300;
 const IMPORT_MAX = 500;
 
