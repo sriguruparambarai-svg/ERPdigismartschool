@@ -126,8 +126,8 @@ async function login(ev) {
 (async () => {
   const m = location.hash.match(/[#&]t=([^&]+)/);
   if (!m) return;
+  const q = new URLSearchParams(location.hash.slice(1));   // read before the address is cleaned
   history.replaceState(null, '', location.pathname);
-  const q = new URLSearchParams(location.hash.slice(1));
   const token = decodeURIComponent(m[1]);
   let role = 'owner', mods = [];
   try { const p = JSON.parse(atob(token.split('.')[0])); role = p.role === 'staff' ? 'staff' : 'owner'; mods = p.mods || []; } catch (e) {}

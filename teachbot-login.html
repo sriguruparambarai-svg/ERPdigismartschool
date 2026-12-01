@@ -28,6 +28,8 @@
 // is removed from the address bar at once, and is sent to api/teachbot-login.js.
 (function () {
   var m = /[#&]pass=([^&]+)/.exec(location.hash || '');
+  var grow = /[#&]app=grow(&|$)/.test(location.hash || '');   // Dec 2026: TeachBot's DigiSmart Grow card
+  if (grow) { document.title = 'Opening DigiSmart Grow'; document.querySelector('#box h1').textContent = 'Opening DigiSmart Grow\u2026'; }
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
   function fail(msg) {
     var b = document.getElementById('box');
@@ -50,6 +52,11 @@
       sessionStorage.setItem('digismart_role', 'owner');
       sessionStorage.removeItem('digismart_staff_name');
       sessionStorage.removeItem('digismart_modules');
+      if (grow) {   // hand the same sign-in to Grow, the way the ERP menu's "DigiSmart Grow" link does
+        var q = function (v) { return encodeURIComponent(v || ''); };
+        location.replace('https://grow.digismartschool.com/grow.html#t=' + q(d.session_token) + '&sid=' + q(s.school_code || s.school_id) + '&code=' + q(s.school_code) + '&staff=');
+        return;
+      }
       location.replace('pages/admission.html');
     })
     .catch(function () { fail('No internet, or ERP did not answer. Please try again.'); });
