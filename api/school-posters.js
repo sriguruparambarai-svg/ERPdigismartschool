@@ -442,7 +442,7 @@ module.exports = async (req, res) => {
     // ── A finished poster → "Ready to Post" ──
     if (action === 'post') {
       const kind = String(body.kind || '');
-      if (['birthday', 'toppers', 'notice', 'admission'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
+      if (['birthday', 'toppers', 'notice', 'admission', 'testimonial'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
       let note, className;
       if (kind === 'birthday') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
@@ -451,6 +451,10 @@ module.exports = async (req, res) => {
       } else if (kind === 'admission') {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.week || '')) || !/^[0-9a-f]{8}$/.test(String(body.item || ''))) return res.status(400).json({ ok: false, error: 'Invalid poster.' });
         note = 'admission:' + body.week + ':' + body.item; className = 'Admissions';
+      } else if (kind === 'testimonial') {          // Dec 2026 (Grow): a parent's approved words as a poster
+        const tm = ((await sb('GET', 'testimonials?id=eq.' + enc(body.tid) + '&school_id=eq.' + enc(sid) + '&status=eq.approved&consent=is.true&select=id&limit=1').catch(() => [])) || [])[0];
+        if (!tm) return res.status(400).json({ ok: false, error: 'Approve the parent\'s words first.' });
+        note = 'testimonial:' + tm.id; className = 'Testimonials';
       } else if (kind === 'notice') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
         note = 'notice:' + body.date + ':' + crypto.randomBytes(4).toString('hex'); className = 'Notices';
@@ -471,7 +475,7 @@ module.exports = async (req, res) => {
       const tags = str(body.hashtags, 400).split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#' + t).slice(0, 10).join(' ');
       const row = {
         school_id: sid, class_name: className, note, photos: [publicUrl(path)],
-        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : kind === 'admission' ? 'Admissions open' : 'Our toppers'),
+        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : kind === 'admission' ? 'Admissions open' : kind === 'testimonial' ? 'What parents say' : 'Our toppers'),
         caption_en: str(body.caption_en, 1500), caption_ta: str(body.caption_ta, 2000), hashtags: tags,
         status: 'approved', created_by: by, checked_by: by, approved_by: by, approved_at: now
       };

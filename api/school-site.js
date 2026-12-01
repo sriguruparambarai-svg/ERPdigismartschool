@@ -260,6 +260,9 @@ module.exports = async (req, res) => {
       const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
       const base = site.domain && cleanDomain(host) === site.domain ? '/' : '/school/' + enc(site.slug || sid) + '/';
       const pq = preview ? '?preview=' + previewKey(sid) : '';
+      let words = [];
+      if (page === 'home') { try { words = ((await sb('GET', 'testimonials?school_id=eq.' + enc(sid) + '&status=eq.approved&consent=is.true&select=parent_name,child_class,body&order=approved_at.desc&limit=6')) || [])
+        .map(w => ({ name: str(w.parent_name, 80), cls: str(w.child_class, 40), text: String(w.body || '').slice(0, 800) })); } catch (e) {} }
       let visitOn = false;
       try { const g = ((await sb('GET', 'grow_settings?school_id=eq.' + enc(sid) + '&select=visit&limit=1')) || [])[0]; visitOn = !!(g && g.visit && g.visit.on === true); } catch (e) {}
       const html = R.render({ site: Object.assign({}, site, { principal_photo: okUrl(site.principal_photo, sitePhotoBase(sid)) ? site.principal_photo : '' }),
@@ -267,6 +270,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
+        words,
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,

@@ -114,6 +114,11 @@ h2{font-size:clamp(28px,4vw,42px);color:var(--m);margin-bottom:22px}
 .ci a,.ci span{font-weight:600;text-decoration:none}
 .map{border-radius:20px;overflow:hidden;min-height:340px;background:var(--s);border:1px solid #EADBC6}
 .map iframe{width:100%;height:100%;min-height:340px;border:0}
+.says{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
+.say{background:#fff;border:1px solid #EFE3D2;border-radius:20px;padding:26px 26px 22px;position:relative}
+.say:before{content:"“";position:absolute;top:-6px;left:18px;font-family:Fraunces,Georgia,serif;font-size:80px;color:var(--g);line-height:1}
+.say p{margin:18px 0 14px;font-size:16px;color:#43372F;white-space:pre-line}
+.say b{display:block;color:var(--m)}.say span{font-size:14px;color:var(--mut)}
 .empty{color:var(--mut);background:#fff;border:1px dashed #EADBC6;border-radius:18px;padding:28px;text-align:center}
 footer{background:#2B110E;color:#C9B49A;padding:28px 0;font-size:14px}
 footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
@@ -288,6 +293,10 @@ ${o.showAchievements && (firstTops.length || ach.length) ? `<section id="achieve
   <div class="shead"><div><div class="eyebrow">Proud moments</div><h2>Achievements</h2></div><a class="more" href="${esc(link('achievements'))}">See all achievements →</a></div>
   ${firstTops.length ? '<h3 style="color:var(--m2);font-size:20px;margin-bottom:14px">Class toppers — ' + esc(toppers.exam) + '</h3><div class="tops">' + firstTops.map(topperBox).join('') + '</div>' : ''}
   ${ach.length ? '<div class="cards" style="margin-top:' + (firstTops.length ? '26px' : '0') + '">' + ach.map(achCard).join('') + '</div>' : ''}
+</div></section>` : ''}
+
+${(o.words || []).length ? `<section id="parents"><div class="wrap"><div class="eyebrow">From our families</div><h2>What parents say</h2>
+  <div class="says">${o.words.map(w => '<figure class="say" style="margin:0"><p>' + esc(w.text) + '</p><figcaption><b>' + esc(w.name) + '</b>' + (w.cls ? '<span>Parent, ' + esc(w.cls) + '</span>' : '') + '</figcaption></figure>').join('')}</div>
 </div></section>` : ''}
 
 ${photos.length > 1 ? `<section id="photos" class="band"><div class="wrap"><div class="eyebrow">Life at school</div><h2>Our school in pictures</h2>

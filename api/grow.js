@@ -151,6 +151,16 @@ module.exports = async (req, res) => {
           visits_week: booked.filter(r => Date.parse(r.visit_at) >= nowMs && Date.parse(r.visit_at) < nowMs + 7 * 86400000).length,
           to_check: booked.filter(r => Date.parse(r.visit_at) < nowMs - 3600000).length };
       } catch (e) {}
+      // Reviews & parents' words (step-grow-reviews.sql; quietly skipped before it is run)
+      let reviews = null;
+      try {
+        const g = ((await sb('GET', 'grow_settings?school_id=eq.' + enc(sid) + '&select=review_link&limit=1')) || [])[0] || {};
+        const pending = await count('testimonials?school_id=eq.' + enc(sid) + '&status=eq.pending');
+        const since3 = new Date(Date.now() - 3 * 86400000).toISOString();
+        const happy = ((await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&status=eq.posted&posted_at=gte.' + enc(since3)
+          + '&or=(' + enc('class_name.eq.Toppers,title.ilike.*sports*,title.ilike.*annual*,title.ilike.*result*') + ')&select=title&limit=1')) || [])[0];
+        reviews = { link: !!g.review_link, pending, happy: happy ? str(happy.title, 60) || 'a happy event' : '' };
+      } catch (e) {}
       // Birthdays in the coming week (for the birthday posters)
       let birthdays = 0;
       try {
@@ -167,7 +177,7 @@ module.exports = async (req, res) => {
           facilities: Array.isArray(s.facilities) ? s.facilities.length : 0,
           visits_30: v.reduce((a, x) => a + (x.views || 0), 0), visits_today: (v.find(x => x.day === today) || {}).views || 0, counting: visits !== null } : null,
         social: { facebook: !!st.meta_page_id, page: str(st.meta_page_name, 80), instagram: !!st.meta_ig_id, google: false },
-        students: students || 0, birthdays_week: birthdays, follow });
+        students: students || 0, birthdays_week: birthdays, follow, reviews });
     }
 
     // ══════ Students (Grow-only schools — the ERP add-on keeps its own student list) ══════

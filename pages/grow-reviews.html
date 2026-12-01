@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Reviews & parents' words — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+.tab-bar{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:18px;flex-wrap:wrap}
+.tab{padding:9px 14px;font-size:13px;cursor:pointer;color:var(--text-muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.active{color:var(--maroon);border-bottom-color:var(--maroon);font-weight:600}
+.tab .cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:var(--maroon);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.hidden{display:none}
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.row{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid #F1E9DF;flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.row .who{flex:1;min-width:200px;font-size:14px}.row .who small{display:block;color:#8A7F76;font-size:12px}
+.btn-wa{background:#25D366;color:#fff;border:0}.btn-wa:hover{background:#1EB257;color:#fff}
+.ask{background:#FFFBF1;border:1px dashed var(--gold);border-radius:10px;padding:6px 10px;font-size:13px;display:flex;gap:8px;align-items:center}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.filters button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.filters button.on{background:var(--maroon);color:#fff;border-color:var(--maroon)}
+.word{border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin-bottom:12px;background:#FFFCF8}
+.word.pending{border-color:var(--gold);background:#FFFBF1}
+.word q{display:block;font-size:15px;line-height:1.6;white-space:pre-wrap;quotes:"“" "”"}
+.word .by{font-size:13px;color:#6E625A;margin-top:8px}
+.word .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-left:6px}
+.chip.p{background:#FBF1DC;color:#8A6410}.chip.a{background:#E6F2E8;color:#2D7A3A}.chip.h{background:#EEE;color:#777}
+.linkbox{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}.linkbox input{flex:1;min-width:240px}
+#pvbox{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:300;padding:16px}
+#pvbox .in{background:#fff;border-radius:14px;padding:14px;max-width:min(96vw,520px);max-height:94vh;overflow:auto}
+#pvbox canvas{width:100%;border-radius:8px;border:1px solid var(--border)}
+.card{width:148mm;min-height:105mm;margin:0 auto;border:3px solid #6B1A1A;border-radius:18px;padding:22px 26px;display:flex;gap:22px;align-items:center;background:#FFFBF3}
+.card .l{flex:1}.card h2{font-family:Georgia,serif;color:#6B1A1A;font-size:26px;margin:0 0 6px}
+.card .stars{color:#E3A400;font-size:28px;letter-spacing:2px}
+.card p{margin:6px 0;font-size:14px;color:#3A2E28}
+.card .ta{font-family:"Noto Sans Tamil",sans-serif;font-size:13px;color:#6E625A}
+.card .qr{background:#fff;padding:10px;border-radius:12px;border:1px solid #E8DCC8}
+.card .sch{font-weight:700;color:#6B1A1A;margin-top:10px}
+@media print{body *{visibility:hidden}#print-area,#print-area *{visibility:visible}#print-area{position:absolute;left:0;top:0;width:100%}.card{margin:10mm auto}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">⭐ Reviews & parents' words</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="tab-bar">
+        <div class="tab active" data-tab="ask" onclick="switchTab('ask')">⭐ Ask for Google reviews</div>
+        <div class="tab" data-tab="words" onclick="switchTab('words')">💬 Parents' words <span class="cnt" id="cnt-words">0</span></div>
+        <div class="tab" data-tab="card" onclick="switchTab('card')">🖨 QR card for the office</div>
+      </div>
+      <div id="tab-ask"><div class="box"><div class="help">Loading…</div></div></div>
+      <div id="tab-words" class="hidden"></div>
+      <div id="tab-card" class="hidden"></div>
+    </div>
+  </div>
+</div>
+<div id="pvbox"><div class="in"><canvas id="pvc"></canvas>
+  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn btn-gold" id="pv-post">📱 Send to Ready to Post</button><button class="btn btn-secondary" onclick="closePv()">Close</button></div>
+  <div class="help" style="margin-top:6px">It goes to Social Media → Ready to Post, where you give it a time (or post now).</div></div></div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let D = null, asking = {}, filter = 'ready';
+const TABS = ['ask', 'words', 'card'];
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra, url) {
+  const r = await fetch(url || '/api/grow-reviews', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function switchTab(n) {
+  if (TABS.indexOf(n) === -1) n = 'ask';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === n));
+  TABS.forEach(x => document.getElementById('tab-' + x).classList.toggle('hidden', x !== n));
+  if (location.hash !== '#' + n) history.replaceState(null, '', location.pathname + '#' + n);
+  if (n === 'card') renderCard();
+}
+
+// ── ⭐ Ask for Google reviews ──
+function renderAsk() {
+  const ppl = D.people, notAsked = ppl.filter(p => !p.asked);
+  const list = ppl.filter(p => filter === 'asked' ? p.asked : !p.asked && (filter === 'ready' ? p.ready : filter === 'new' ? p.group === 'new' : p.group === 'current'));
+  document.getElementById('tab-ask').innerHTML =
+    '<div class="box"><h3>🔗 Your Google review link</h3><div class="help">Open your <b>Google Business Profile</b> (search "my business" on Google) → <b>Ask for reviews</b> → copy the link and paste it here. It looks like https://g.page/r/…</div>'
+    + '<div class="linkbox"><input class="form-control" id="rl" placeholder="https://g.page/r/…" value="' + esc(D.review_link) + '"><button class="btn btn-gold btn-sm" onclick="saveLink()">💾 Save</button>'
+    + (D.review_link ? '<a class="btn btn-secondary btn-sm" href="' + esc(D.review_link) + '" target="_blank" rel="noopener">Test ↗</a>' : '') + '</div></div>'
+    + '<div class="box"><h3>⭐ Ask happy families</h3><div class="help">One WhatsApp message asks for a Google review <b>and</b> invites parents to write a few words for your website' + (D.tamil ? ' (English + Tamil)' : '') + '. Nobody is asked twice within 6 months. '
+    + 'Best moments to ask: after results, Annual Day, Sports Day, or a happy PTM.</div>'
+    + '<div class="filters">' + [['ready', 'Ready to ask (' + notAsked.filter(p => p.ready).length + ')'], ['new', 'Newly admitted (' + notAsked.filter(p => p.group === 'new').length + ')'],
+      ['current', 'Current parents (' + notAsked.filter(p => p.group === 'current').length + ')'], ['asked', 'Already asked (' + ppl.filter(p => p.asked).length + ')']]
+      .map(f => '<button class="' + (filter === f[0] ? 'on' : '') + '" onclick="filter=\'' + f[0] + '\';renderAsk()">' + esc(f[1]) + '</button>').join('') + '</div>'
+    + (list.length ? list.slice(0, 60).map(p => '<div class="row"><div class="who"><b>' + esc(p.name || 'Parent') + '</b>' + (p.child ? ' · ' + esc(p.child) : '') + (p.class ? ' · ' + esc(p.class) : '')
+        + '<small>' + (p.note ? esc(p.note) + ' · ' : '') + '📞 ' + esc(p.mobile) + '</small></div>'
+        + (p.asked ? '<span class="chip a">✓ Asked</span>' : asking[p.mobile] ? '<div class="ask">Sent? <button class="btn btn-primary btn-sm" onclick="asked(\'' + p.mobile + '\')">✓ Yes</button><button class="btn btn-secondary btn-sm" onclick="delete asking[\'' + p.mobile + '\'];renderAsk()">Not now</button></div>'
+          : '<button class="btn btn-wa btn-sm" onclick="ask(\'' + p.mobile + '\')"' + (D.review_link ? '' : ' disabled title="Save your review link first"') + '>💬 Ask on WhatsApp</button>') + '</div>').join('')
+        + (list.length > 60 ? '<div class="help" style="margin-top:8px">Showing 60 of ' + list.length + '. Ask these first — more appear as you go.</div>' : '')
+      : '<div class="help" style="padding:10px 0">Nobody here.</div>')
+    + '</div>';
+}
+async function saveLink() {
+  try { const d = await api('save', { review_link: document.getElementById('rl').value.trim() }); D.review_link = d.review_link || ''; showToast('Saved.', 'success'); renderAsk(); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function ask(mobile) {
+  const p = D.people.find(x => x.mobile === mobile), win = window.open('about:blank', '_blank');
+  try { const d = await api('ask_text', { mobile, name: p.name }); if (win) win.location.href = d.wa; else location.href = d.wa; asking[mobile] = 1; renderAsk(); }
+  catch (e) { if (win) win.close(); showToast('⚠️ ' + e.message, 'error'); }
+}
+async function asked(mobile) {
+  try { await api('asked', { mobile }); delete asking[mobile]; D.people.find(x => x.mobile === mobile).asked = true; renderAsk(); showToast('Noted.', 'success'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+
+// ── 💬 Parents' words ──
+function renderWords() {
+  const W = D.testimonials, pend = W.filter(w => w.status === 'pending').length;
+  document.getElementById('cnt-words').textContent = pend;
+  document.getElementById('tab-words').innerHTML = '<div class="box"><h3>💬 Words from parents</h3>'
+    + '<div class="help">Parents write here (link below, English/Tamil). Nothing is shown anywhere until you <b>Approve</b> it. Approved words appear on your website under <b>"What parents say"</b>, and you can make a poster for Facebook / Instagram.</div>'
+    + '<div class="linkbox"><input class="form-control" readonly value="' + esc(D.words_link) + '" onclick="this.select()"><button class="btn btn-secondary btn-sm" onclick="copy(D.words_link)">📋 Copy link</button></div></div>'
+    + (W.length ? W.map(w => '<div class="word ' + w.status + '"><q>' + esc(w.body) + '</q><div class="by">— <b>' + esc(w.parent_name) + '</b>' + (w.child_class ? ', parent (' + esc(w.child_class) + ')' : '')
+        + ' · ' + new Date(w.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+        + '<span class="chip ' + w.status[0] + '">' + ({ pending: 'Waiting for you', approved: '✓ On website', hidden: 'Hidden' }[w.status] || w.status) + '</span></div>'
+        + '<div class="acts">' + (w.status !== 'approved' ? '<button class="btn btn-primary btn-sm" onclick="setW(\'' + w.id + '\',\'approved\')">✓ Approve</button>' : '<button class="btn btn-gold btn-sm" onclick="poster(\'' + w.id + '\')">🖼 Make a poster</button><button class="btn btn-secondary btn-sm" onclick="setW(\'' + w.id + '\',\'hidden\')">Hide</button>')
+        + (w.status === 'pending' ? '<button class="btn btn-secondary btn-sm" onclick="setW(\'' + w.id + '\',\'hidden\')">Hide</button>' : '')
+        + '<button class="btn btn-secondary btn-sm" onclick="setW(\'' + w.id + '\',\'deleted\')">🗑 Delete</button></div></div>').join('')
+      : '<div class="box"><div class="help">No words yet. Share the link above with parents — or ask them from the ⭐ tab (the same message invites them).</div></div>');
+}
+async function setW(id, status) {
+  if (status === 'deleted' && !confirmAction('Delete these words for good?')) return;
+  try { await api('t_set', { id, status }); await load(true); showToast(status === 'approved' ? 'Approved — it is on your website now.' : 'Done.', 'success'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function copy(t) { try { await navigator.clipboard.writeText(t); showToast('Copied.', 'success'); } catch (e) { prompt('Copy:', t); } }
+
+// Poster: the parent's words on the school's colours
+function loadImg(src) { return new Promise((ok, bad) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = bad; i.src = src; }); }
+function wrap(x, text, maxW) {
+  const out = [];
+  String(text).split('\n').forEach(par => { let line = ''; par.split(/\s+/).forEach(w => { const t = line ? line + ' ' + w : w; if (x.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }); if (line) out.push(line); });
+  return out;
+}
+let pvId = null;
+async function poster(id) {
+  const w = D.testimonials.find(x => x.id === id); pvId = id;
+  const c = document.getElementById('pvc'), W = 1080, H = 1350; c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.fillStyle = '#FBF3E6'; x.fillRect(0, 0, W, H);
+  x.fillStyle = '#6B1A1A'; x.fillRect(0, H - 220, W, 220);
+  x.fillStyle = '#C9A14A'; x.fillRect(0, H - 226, W, 6);
+  x.fillStyle = '#8E2C24'; x.font = '600 44px Georgia, serif'; x.fillText('What our parents say', 90, 140);
+  x.fillStyle = '#C9A14A'; x.fillRect(90, 168, 120, 6);
+  let size = 58, lines;
+  for (; size >= 30; size -= 2) { x.font = 'italic ' + size + 'px Georgia, "Noto Sans Tamil", serif'; lines = wrap(x, w.body, W - 200); if (lines.length * size * 1.45 <= 600) break; }
+  const block = lines.length * size * 1.45 + 150, top = 230 + Math.max(0, (H - 226 - 230 - block) / 2);
+  x.fillStyle = 'rgba(201,161,74,.55)'; x.font = 'bold 240px Georgia, serif'; x.fillText('“', 70, top + 150);
+  x.fillStyle = '#2B211C'; x.font = 'italic ' + size + 'px Georgia, "Noto Sans Tamil", serif';
+  let y = top + 130; lines.forEach(l => { x.fillText(l, 110, y); y += size * 1.45; });
+  x.fillStyle = '#6B1A1A'; x.font = 'bold 40px Georgia, serif'; x.fillText('— ' + w.parent_name, 110, y + 40);
+  if (w.child_class) { x.fillStyle = '#6E625A'; x.font = '32px Georgia, serif'; x.fillText('Parent, ' + w.child_class, 110, y + 88); }
+  let lx = 70;
+  if (D.logo) { try { const im = await loadImg(D.logo); x.save(); x.beginPath(); x.arc(150, H - 110, 70, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.clip(); x.drawImage(im, 80, H - 180, 140, 140); x.restore(); lx = 250; } catch (e) {} }
+  x.fillStyle = '#fff'; x.font = 'bold 46px Georgia, serif'; x.fillText(D.school, lx, H - 112);
+  x.fillStyle = '#E9D29A'; x.font = '28px Georgia, serif'; x.fillText('Thank you for your trust 🙏', lx, H - 66);
+  document.getElementById('pvbox').style.display = 'flex';
+}
+function closePv() { document.getElementById('pvbox').style.display = 'none'; }
+document.addEventListener('click', e => { if (e.target.id === 'pvbox') closePv(); });
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('pv-post').onclick = async () => {
+    const w = D.testimonials.find(x => x.id === pvId), c = document.getElementById('pvc');
+    let data; try { data = c.toDataURL('image/jpeg', 0.9); } catch (e) { showToast('⚠️ The logo could not be used in the picture. Please try again.', 'error'); return; }
+    try {
+      showLoading('Saving the poster…');
+      const r = await api('post', { kind: 'testimonial', tid: w.id, data_url: data, title: 'What parents say',
+        caption_en: 'What our parents say 💬\n\n“' + w.body + '”\n— ' + w.parent_name + (w.child_class ? ', parent (' + w.child_class + ')' : '') + '\n\nThank you for your trust in ' + D.school + '! 🙏',
+        by: (typeof STAFF_NAME !== 'undefined' && STAFF_NAME) || 'Office' }, '/api/school-posters');
+      hideLoading(); closePv();
+      showToast(r.existed ? 'This poster is already in Social Media.' : 'Poster saved — open Social media → Ready to post to give it a time.', 'success');
+    } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+  };
+});
+
+// ── 🖨 QR card ──
+function renderCard() {
+  const box = document.getElementById('tab-card');
+  if (!D.review_link) { box.innerHTML = '<div class="box"><div class="help">First save your Google review link in the ⭐ tab.</div></div>'; return; }
+  box.innerHTML = '<div class="box"><h3>🖨 "Review us on Google" card</h3><div class="help">Print and keep it at the office desk, the parents\' waiting area and the PTM table. Parents scan the QR with their phone camera.</div>'
+    + '<button class="btn btn-gold btn-sm" style="margin-top:10px" onclick="window.print()">🖨 Print</button></div>'
+    + '<div id="print-area"><div class="card"><div class="l"><div class="stars">★★★★★</div><h2>Happy with our school?</h2><p>Please share your experience on <b>Google</b>. It helps other parents find us.</p>'
+    + '<p class="ta">எங்கள் பள்ளி உங்களுக்குப் பிடித்திருந்தால், Google-ல் உங்கள் கருத்தைப் பகிருங்கள்.</p><p>📷 Scan with your phone camera</p><div class="sch">' + esc(D.school) + '</div></div>'
+    + '<div class="qr" id="qr"></div></div></div>';
+  if (typeof QRCode !== 'undefined') new QRCode(document.getElementById('qr'), { text: D.review_link, width: 190, height: 190, colorDark: '#2B110E', colorLight: '#ffffff' });
+}
+
+async function load(keep) {
+  try {
+    D = await api('get'); renderAsk(); renderWords();
+    if (!keep) switchTab((location.hash || '').replace('#', '')); else if (!document.getElementById('tab-card').classList.contains('hidden')) renderCard();
+  } catch (e) { document.getElementById('tab-ask').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  load();
+});
+window.addEventListener('hashchange', () => switchTab((location.hash || '').replace('#', '')));
+</script>
+</body>
+</html>
