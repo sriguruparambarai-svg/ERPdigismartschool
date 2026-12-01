@@ -1030,8 +1030,8 @@ function renderMetaHelp() {
       + 'Or tap <b>🕒 Schedule</b> — the post goes out by itself at that time, even if this page is closed.'
     : (level === 'full' ? 'Tip: connect Facebook & Instagram in the <b>Settings</b> tab to post with one tap.' : '');
 }
-async function connectMeta() {
-  try { const d = await metaCall('start'); window.location.href = d.url; }
+async function connectMeta(inbox) {   // inbox=true only from the 💬 Inbox tab: also asks for the Inbox permissions
+  try { const d = await metaCall('start', inbox === true ? { inbox: true } : {}); window.location.href = d.url; }
   catch (e) { showToast('⚠️ ' + e.message, 'error'); }
 }
 async function choosePage(id) {
@@ -1534,7 +1534,7 @@ async function loadInbox(quiet) {
     const names = { fb_comments: 'Facebook comments', ig_comments: 'Instagram comments', fb_messages: 'Facebook messages', ig_messages: 'Instagram messages' };
     const missing = Object.keys(d.perms || {}).filter(k => d.perms[k] === 'permission').map(k => names[k]);
     document.getElementById('ib-note').innerHTML = missing.length
-      ? '<div class="sched on" style="margin:0 0 12px"><span>🔐 Facebook has not given permission for: <b>' + esc(missing.join(', ')) + '</b>. Add the inbox permissions in the Meta app, then press <b>Connect again</b>.</span><button class="btn btn-primary btn-sm" onclick="connectMeta()">🔄 Connect again</button></div>' : '';
+      ? '<div class="sched on" style="margin:0 0 12px"><span>🔐 Facebook has not given permission for: <b>' + esc(missing.join(', ')) + '</b>. Press <b>Connect again</b> and allow everything Facebook asks.</span><button class="btn btn-primary btn-sm" onclick="connectMeta(true)">🔄 Connect again</button></div>' : '';
     if (!quiet) renderInbox();
   } catch (e) { if (!quiet) document.getElementById('ib-list').innerHTML = '<div class="help" style="color:#B3261E">⚠️ ' + esc(e.message) + '</div>'; }
 }

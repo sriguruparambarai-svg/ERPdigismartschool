@@ -2,7 +2,8 @@
 //
 // Vercel environment variables (set by the DigiSmart owner):
 //   META_APP_ID, META_APP_SECRET   — from the Meta app "DigiSmart Social Posts"
-//   META_CONFIG_ID (optional)      — Facebook Login for Business configuration id
+//   META_CONFIG_ID (optional)      — Facebook Login for Business configuration id (posting + results only)
+//   META_CONFIG_ID_INBOX (optional) — a second configuration that also has the Inbox permissions (Dec 2026)
 //   META_GRAPH_VERSION (optional)  — defaults to v25.0
 //
 // The page tokens are kept ONLY in social_settings (RLS on, no public access)
@@ -40,10 +41,13 @@ const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const GRAPH_VER = process.env.META_GRAPH_VERSION || 'v25.0';
 const GRAPH = 'https://graph.facebook.com/' + GRAPH_VER;
 const BUCKET = 'social-posts';
+// Dec 2026 (Meta App Review): "Connect" asks only for posting + results (round 1). The Inbox permissions are
+// asked only when the school connects from the 💬 Inbox tab (round 2). Facebook keeps earlier grants, so
+// a school that already allowed the Inbox keeps it after an ordinary "Connect again".
 const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts',
                 'instagram_basic', 'instagram_content_publish', 'business_management',
-                'read_insights', 'instagram_manage_insights',     // Nov 2026: reach numbers for the Results tab
-                'pages_read_user_content', 'pages_manage_engagement', 'pages_messaging',
+                'read_insights', 'instagram_manage_insights'];    // Nov 2026: reach numbers for the Results tab
+const INBOX_SCOPES = ['pages_read_user_content', 'pages_manage_engagement', 'pages_messaging',
                 'instagram_manage_comments', 'instagram_manage_messages'];   // Nov 2026: 💬 Inbox (read + reply)
 
 function getServiceKey() { return process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; }
@@ -643,8 +647,10 @@ module.exports = async (req, res) => {
     if (action === 'start') {
       if (!appId() || !appSecret()) return res.status(500).json({ ok: false, error: 'META_APP_ID / META_APP_SECRET are not set in Vercel yet.' });
       const p = { client_id: appId(), redirect_uri: redirectUri(req), state: makeState(sid, /^grow\./.test(reqHost(req)) ? 'grow' : ''), response_type: 'code' };
-      if (process.env.META_CONFIG_ID) p.config_id = process.env.META_CONFIG_ID;
-      else p.scope = SCOPES.join(',');
+      const inbox = body.inbox === true;
+      const cfg = inbox ? (process.env.META_CONFIG_ID_INBOX || process.env.META_CONFIG_ID || '') : (process.env.META_CONFIG_ID || '');
+      if (cfg) p.config_id = cfg;
+      else p.scope = (inbox ? SCOPES.concat(INBOX_SCOPES) : SCOPES).join(',');
       return res.status(200).json({ ok: true, url: 'https://www.facebook.com/' + GRAPH_VER + '/dialog/oauth?' + new URLSearchParams(p).toString() });
     }
 
