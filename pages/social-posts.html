@@ -387,7 +387,15 @@ async function call(action, extra) {
   return data;
 }
 
+// Dec 2026 (DigiSmart Grow): the Grow menu opens each tab by its #name, e.g. social-posts.html#cal
+const GROW_TABS = ['new','festival','daily','sposters','mine','photos','wait','ready','inbox','cal','results','done','settings'];
+window.addEventListener('hashchange', () => {
+  const t = (location.hash || '').replace('#', '');
+  if (GROW_TABS.indexOf(t) !== -1 && document.getElementById('tab-' + t)) switchTab(t);
+});
 function switchTab(name) {
+  if (location.hash !== '#' + name) history.replaceState(null, '', location.pathname + '#' + name);
+  if (typeof sbMarkCurrent === 'function') sbMarkCurrent();
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
   ['new','festival','daily','sposters','mine','photos','wait','ready','inbox','cal','results','done','settings'].forEach(n => document.getElementById('tab-' + n).classList.toggle('hidden', n !== name));
   if (name === 'settings') loadStudents();
@@ -1764,8 +1772,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (m) showToast('⚠️ Facebook: ' + decodeURIComponent(m[1]), 'error');
     if (/meta/.test(h)) { history.replaceState(null, '', location.pathname); switchTab('settings'); }
     await loadMeta();
-    if (h === '#inbox') { history.replaceState(null, '', location.pathname); switchTab('inbox'); }
-    else loadInbox(true);              // the 💬 Inbox number on the tab
+    const tabH = h.replace('#', '');
+    if (h === '#inbox') switchTab('inbox');
+    else { loadInbox(true);            // the 💬 Inbox number on the tab
+      if (GROW_TABS.indexOf(tabH) !== -1) switchTab(tabH); }
   }
   await loadPosts();
 });

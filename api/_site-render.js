@@ -196,6 +196,7 @@ ${body}
 <footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(c.name)}</span>
   <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
   <span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
+${preview ? '' : '<script>try{if(!sessionStorage.getItem("ds_v")){sessionStorage.setItem("ds_v","1");fetch("/api/school-site",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"visit",s:' + JSON.stringify(String(o.sid)).replace(/</g, '\\u003c') + '}),keepalive:true}).catch(function(){})}}catch(e){}</script>'}
 <div class="float">${c.wa ? '<a class="w" href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${c.phone ? '<a class="c" href="tel:' + esc(digits(c.phone)) + '" aria-label="Call">📞</a>' : ''}</div>
 </body></html>`;
 }

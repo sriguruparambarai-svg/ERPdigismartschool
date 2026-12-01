@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DigiSmart Grow — your school's marketing team</title>
+<meta name="description" content="DigiSmart Grow: your school's own marketing agency — website, social media posts, posters, enquiries and admissions, all in one place.">
+<meta name="theme-color" content="#6B1A1A">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
+*{box-sizing:border-box}
+body{margin:0;font-family:Mukta,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--s2);min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr}
+.side{background:linear-gradient(150deg,var(--m) 0%,#4A1010 100%);color:#F5E6C8;padding:56px 56px 40px;display:flex;flex-direction:column;justify-content:space-between;position:relative;overflow:hidden}
+.side:after{content:"";position:absolute;right:-120px;bottom:-120px;width:360px;height:360px;border-radius:50%;border:44px solid rgba(201,161,74,.14)}
+.logo{display:flex;align-items:center;gap:12px;font-family:Fraunces,Georgia,serif;font-size:24px;color:#fff}
+.logo span{width:44px;height:44px;border-radius:12px;background:var(--g);color:var(--m);display:flex;align-items:center;justify-content:center;font-size:24px}
+.side h1{font-family:Fraunces,Georgia,serif;font-size:clamp(30px,3.4vw,46px);line-height:1.1;color:#fff;margin:40px 0 16px;max-width:520px}
+.side p.lead{font-size:18px;max-width:480px;margin:0 0 26px;color:#EBD9B8}
+.list{list-style:none;padding:0;margin:0;display:grid;gap:12px;max-width:480px}
+.list li{display:flex;gap:12px;align-items:flex-start;font-size:16px}
+.list li b{color:#fff;font-weight:600}
+.list i{font-style:normal;flex:0 0 32px;height:32px;border-radius:9px;background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center}
+.foot{font-size:13px;color:#C9B49A;margin-top:30px;position:relative;z-index:1}
+.main{display:flex;align-items:center;justify-content:center;padding:40px 24px}
+.box{width:100%;max-width:400px}
+.box h2{font-family:Fraunces,Georgia,serif;color:var(--m);font-size:30px;margin:0 0 6px}
+.box .sub{color:var(--mut);margin:0 0 26px}
+label{display:block;font-size:14px;font-weight:600;color:#5C534B;margin:14px 0 6px}
+input{width:100%;padding:12px 14px;border:1px solid #E2D4C2;border-radius:10px;font-size:16px;font-family:inherit;background:#fff}
+input:focus{outline:none;border-color:var(--g);box-shadow:0 0 0 3px rgba(201,161,74,.18)}
+button{width:100%;margin-top:22px;padding:13px;border:0;border-radius:999px;background:var(--m);color:#fff;font-size:17px;font-weight:600;font-family:inherit;cursor:pointer}
+button:hover{background:var(--m2)}button:disabled{opacity:.6;cursor:wait}
+.alert{display:none;margin-top:16px;padding:11px 14px;border-radius:10px;font-size:14px;background:#FCEBEB;color:#A32D2D}
+.alert.ok{background:#E6F2E8;color:#2D7A3A}
+.help{font-size:13px;color:var(--mut);margin-top:22px;line-height:1.6}
+.help a{color:var(--m2)}
+@media(max-width:860px){body{grid-template-columns:1fr}.side{padding:34px 24px}.side h1{margin-top:24px}.list{display:none}.foot{display:none}}
+</style>
+</head>
+<body>
+<div class="side">
+  <div>
+    <div class="logo"><span>✦</span> DigiSmart Grow</div>
+    <h1>Your school's own marketing team.</h1>
+    <p class="lead">Everything an agency does for a school — done for you every day, from one place.</p>
+    <ul class="list">
+      <li><i>🌐</i><div><b>School website</b> in your own name, that updates itself</div></li>
+      <li><i>📱</i><div><b>Facebook &amp; Instagram</b> — daily posters, festival wishes, auto-posting</div></li>
+      <li><i>🎉</i><div><b>School posters</b> — birthdays, toppers, notices, admission campaign</div></li>
+      <li><i>📋</i><div><b>Admission enquiries</b> from website, social media and QR — with call reminders</div></li>
+      <li><i>💬</i><div><b>Comments &amp; messages</b> answered from one inbox</div></li>
+    </ul>
+  </div>
+  <div class="foot">© DigiSmart · Mayiladuthurai, Tamil Nadu</div>
+</div>
+<div class="main">
+  <div class="box">
+    <h2>Sign in</h2>
+    <p class="sub">Owner and principal login for DigiSmart Grow.</p>
+    <form onsubmit="login(event)">
+      <label for="em">Email</label>
+      <input id="em" type="email" autocomplete="username" required placeholder="you@school.com">
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <button id="btn" type="submit">Sign in →</button>
+    </form>
+    <div class="alert" id="alert"></div>
+    <div class="help">Same email and password as your DigiSmart account. Forgot your password? Please contact DigiSmart support.</div>
+  </div>
+</div>
+<script>
+function say(msg, ok) { const a = document.getElementById('alert'); a.textContent = msg; a.className = 'alert' + (ok ? ' ok' : ''); a.style.display = 'block'; }
+function store(token, schoolId, schoolCode, name, role, staffName, modules, email) {
+  sessionStorage.setItem('digismart_session_token', token);
+  sessionStorage.setItem('digismart_school_id', schoolCode || schoolId);
+  sessionStorage.setItem('digismart_school_code', schoolCode || schoolId);
+  sessionStorage.setItem('school_name', name || '');
+  if (email) sessionStorage.setItem('school_email', email);
+  sessionStorage.setItem('digismart_role', role);
+  if (role === 'staff') { sessionStorage.setItem('digismart_staff_name', staffName || ''); sessionStorage.setItem('digismart_modules', JSON.stringify(modules || [])); }
+  else { sessionStorage.removeItem('digismart_staff_name'); sessionStorage.removeItem('digismart_modules'); }
+  sessionStorage.setItem('digismart_app', 'grow');
+}
+// After login: is Grow on for this school? Then open the Marketing desk.
+async function enter() {
+  const r = await fetch('/api/grow', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'whoami', token: sessionStorage.getItem('digismart_session_token') }) });
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) { say('⚠️ ' + (d.error || 'Could not open DigiSmart Grow.')); return false; }
+  if (!d.grow) { say('⚠️ DigiSmart Grow is not switched on for ' + (d.school || 'your school') + ' yet. Please contact DigiSmart.'); return false; }
+  if (d.school) sessionStorage.setItem('school_name', d.school);
+  sessionStorage.setItem('digismart_has_erp', d.erp ? '1' : '0');
+  say('Welcome! Opening ' + (d.school || 'DigiSmart Grow') + '…', true);
+  const go = sessionStorage.getItem('grow_go') || ''; sessionStorage.removeItem('grow_go');
+  const okGo = /^(social-posts|school-website|enquiries|grow-home|grow-students)\.html(#[a-z_=-]*)?$/.test(go) ? go : '';
+  const home = d.level === 'full' ? 'grow-home.html' : d.level === 'enquiry' ? 'enquiries.html' : 'social-posts.html';
+  setTimeout(() => { location.href = 'pages/' + (okGo || home); }, 500);
+  return true;
+}
+async function login(ev) {
+  ev.preventDefault();
+  const email = document.getElementById('em').value.trim().toLowerCase(), pw = document.getElementById('pw').value;
+  const btn = document.getElementById('btn'); btn.disabled = true; btn.textContent = 'Signing in…';
+  try {
+    let r = await fetch('/api/owner-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }) });
+    if (r.status === 404) {
+      r = await fetch('/api/staff-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: pw }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Email not found.');
+      const s = d.staff;
+      store(d.session_token, s.school_id, s.school_code, s.school_name, 'staff', s.staff_name, s.allowed_modules, s.email);
+    } else {
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || 'Login failed. Please try again.');
+      store(d.session_token, d.school.school_id, d.school.school_code, d.school.name, 'owner', '', [], email);
+    }
+    if (!(await enter())) { btn.disabled = false; btn.textContent = 'Sign in →'; }
+  } catch (e) {
+    btn.disabled = false; btn.textContent = 'Sign in →';
+    say('⚠️ ' + (e.message || 'Could not sign in. Please check your connection.'));
+  }
+}
+// Coming from the ERP ("Open Grow"): the login travels in the link, so no second sign-in
+(async () => {
+  const m = location.hash.match(/[#&]t=([^&]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  const q = new URLSearchParams(location.hash.slice(1));
+  const token = decodeURIComponent(m[1]);
+  let role = 'owner', mods = [];
+  try { const p = JSON.parse(atob(token.split('.')[0])); role = p.role === 'staff' ? 'staff' : 'owner'; mods = p.mods || []; } catch (e) {}
+  if (q.get('go')) sessionStorage.setItem('grow_go', q.get('go'));
+  store(token, decodeURIComponent(q.get('sid') || ''), decodeURIComponent(q.get('code') || ''), '', role, decodeURIComponent(q.get('staff') || ''), mods, '');
+  say('Opening DigiSmart Grow…', true);
+  if (!(await enter())) sessionStorage.removeItem('digismart_session_token');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Students — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+.box h3{margin:0 0 8px;font-size:15px;color:var(--maroon)}
+.help{font-size:13px;color:#6E625A;line-height:1.6}
+.stat{display:flex;gap:20px;flex-wrap:wrap}.stat div{background:#FBF6EE;border-radius:12px;padding:12px 16px}.stat b{display:block;font-size:24px;color:var(--maroon)}
+.drop{border:2px dashed #E2D4C2;border-radius:14px;padding:28px;text-align:center;cursor:pointer;background:#FFFCF8;display:block}
+.drop:hover{border-color:var(--gold)}
+table.pv{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}
+table.pv th,table.pv td{border-bottom:1px solid #F1E9DF;padding:6px 8px;text-align:left}
+table.pv th{background:#FBF6EE}
+.bad{color:#A32D2D}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">👨‍🎓 Students (for birthdays)</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="box"><h3>Your students' list</h3>
+        <div class="help">DigiSmart Grow uses this list only for <b>birthday posters</b> (name, class and date of birth). It is never shown on the website.</div>
+        <div class="stat" id="stat" style="margin-top:12px"><div class="help">Loading…</div></div>
+      </div>
+      <div class="box" id="up-box"><h3>Upload from Excel</h3>
+        <div class="help">One row per child. Columns: <b>Name</b>, <b>Class</b>, <b>Section</b> (optional), <b>Date of birth</b> (day/month/year, e.g. 14/08/2018).
+          <a href="#" onclick="sample();return false">⬇ Download a sample sheet</a></div>
+        <label class="drop" style="margin-top:12px">📄 Choose an Excel or CSV file<input type="file" accept=".xlsx,.xls,.csv" hidden onchange="readFile(this.files)"></label>
+        <div id="pv"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let rows = [];
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+async function loadStat() {
+  try {
+    const d = await api('students');
+    if (d.erp) { document.getElementById('up-box').style.display = 'none'; }
+    document.getElementById('stat').innerHTML = '<div><b>' + d.count + '</b>students</div><div><b>' + d.with_dob + '</b>with date of birth</div>'
+      + (d.erp ? '<div class="help" style="background:none;padding:0;align-self:center">Your students come from the DigiSmart ERP automatically.</div>' : '');
+  } catch (e) { document.getElementById('stat').innerHTML = '<div class="bad">' + esc(e.message) + '</div>'; }
+}
+function sample() {
+  const ws = XLSX.utils.aoa_to_sheet([['Name', 'Class', 'Section', 'Date of birth'], ['Anitha R', 'LKG', 'A', '14/08/2021'], ['Bala S', '5', 'B', '02/01/2016']]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Students'); XLSX.writeFile(wb, 'students-sample.xlsx');
+}
+// Find each column by its heading, whatever the school called it
+function pick(obj, words) {
+  const k = Object.keys(obj).find(h => words.some(w => String(h).toLowerCase().replace(/[^a-z]/g, '').indexOf(w) !== -1));
+  return k ? obj[k] : '';
+}
+function readFile(files) {
+  const f = files && files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const wb = XLSX.read(rd.result, { type: 'array', cellDates: false, raw: false });
+      const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '', raw: true });
+      rows = data.map(r => ({ name: String(pick(r, ['studentname', 'name']) || '').trim(), class: String(pick(r, ['class', 'std', 'standard', 'grade']) || '').trim(),
+        section: String(pick(r, ['section', 'sec', 'div']) || '').trim(), dob: pick(r, ['dateofbirth', 'dob', 'birth']) })).filter(r => r.name || r.class);
+      if (!rows.length) throw new Error('No students found. The first row should have the headings Name, Class, Section, Date of birth.');
+      document.getElementById('pv').innerHTML = '<div class="help" style="margin-top:12px"><b>' + rows.length + '</b> children found. First few:</div>'
+        + '<table class="pv"><tr><th>Name</th><th>Class</th><th>Section</th><th>Date of birth</th></tr>'
+        + rows.slice(0, 8).map(r => '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.class) + '</td><td>' + esc(r.section) + '</td><td>' + esc(typeof r.dob === 'number' ? new Date(Math.round((r.dob - 25569) * 86400000)).toLocaleDateString('en-IN') : r.dob) + '</td></tr>').join('') + '</table>'
+        + '<label class="tick" style="display:block;margin-top:12px;font-weight:500"><input type="checkbox" id="replace"> This is the <b>full list</b> — children not in this file have left (they are only hidden, never deleted)</label>'
+        + '<button class="btn btn-gold" style="margin-top:12px" onclick="upload()">⬆ Save ' + rows.length + ' students</button>';
+    } catch (e) { document.getElementById('pv').innerHTML = '<div class="bad" style="margin-top:12px">' + esc(e.message) + '</div>'; }
+  };
+  rd.readAsArrayBuffer(f);
+}
+async function upload() {
+  try {
+    showLoading('Saving…');
+    const d = await api('import_students', { rows, replace: document.getElementById('replace').checked });
+    hideLoading();
+    document.getElementById('pv').innerHTML = '<div class="help" style="margin-top:12px">✅ Added <b>' + d.added + '</b> · birthday corrected <b>' + d.updated + '</b>'
+      + (d.removed ? ' · marked as left <b>' + d.removed + '</b>' : '') + (d.skipped_count ? ' · <span class="bad">skipped ' + d.skipped_count + '</span>' : '') + '</div>'
+      + (d.skipped_count ? '<div class="help bad">' + d.skipped.map(s => 'Row ' + s.row + ': ' + esc(s.why)).join(' · ') + '</div>' : '');
+    loadStat();
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  loadStat();
+});
+</script>
+</body>
+</html>

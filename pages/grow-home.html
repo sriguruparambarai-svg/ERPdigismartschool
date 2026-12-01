@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marketing desk — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.hello{background:linear-gradient(120deg,#6B1A1A 0%,#8E2C24 100%);color:#F5E6C8;border-radius:16px;padding:22px 24px;margin-bottom:16px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.hello h1{margin:0;font-size:22px;color:#fff}.hello p{margin:4px 0 0;font-size:13px}
+.hello .acts{display:flex;gap:8px;flex-wrap:wrap}
+.hello .acts a{background:#C9A14A;color:#3A1A0E;text-decoration:none;font-weight:700;font-size:13px;padding:9px 14px;border-radius:999px}
+.hello .acts a.l{background:rgba(255,255,255,.12);color:#F5E6C8}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;text-decoration:none;color:inherit;display:block}
+.kpi:hover{border-color:var(--gold)}
+.kpi small{display:block;font-size:12px;color:#8A7F76;font-weight:600}
+.kpi b{display:block;font-size:28px;color:var(--maroon);line-height:1.2;margin:4px 0 2px}
+.kpi span{font-size:12px;color:#8A7F76}.kpi span.up{color:#2D7A3A}.kpi span.dn{color:#A32D2D}
+.cols{display:grid;grid-template-columns:1.2fr 1fr;gap:16px}
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 10px;font-size:15px;color:var(--maroon)}
+.todo{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid #F1E9DF;text-decoration:none;color:inherit}
+.todo:first-of-type{border-top:0}
+.todo .ic{flex:0 0 36px;height:36px;border-radius:10px;background:#FBF1DC;display:flex;align-items:center;justify-content:center;font-size:17px}
+.todo.red .ic{background:#FCEBEB}.todo.ok .ic{background:#E6F2E8}
+.todo div{flex:1;font-size:13.5px}.todo div small{display:block;color:#8A7F76;font-size:12px}
+.todo .go{color:var(--maroon);font-weight:700;font-size:13px;white-space:nowrap}
+.bar{display:flex;align-items:center;gap:10px;margin:7px 0;font-size:13px}
+.bar span{flex:0 0 120px;color:#5C534B}
+.bar i{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,#C9A14A,#8E2C24);min-width:4px}
+.bar b{flex:0 0 30px;text-align:right;color:var(--maroon)}
+.up-row{display:flex;gap:10px;padding:8px 0;border-top:1px solid #F1E9DF;font-size:13px}
+.up-row:first-of-type{border-top:0}.up-row .w{flex:0 0 170px;color:var(--maroon);font-weight:600}
+.chan{display:flex;gap:8px;flex-wrap:wrap}
+.chan a{display:inline-flex;gap:6px;align-items:center;padding:7px 12px;border-radius:999px;font-size:12.5px;font-weight:600;text-decoration:none;border:1px solid var(--border);color:#5C534B;background:#FFFCF8}
+.chan a.on{background:#E6F2E8;border-color:#BFDDC4;color:#2D7A3A}
+.muted{color:#8A7F76;font-size:13px}
+@media(max-width:900px){.kpis{grid-template-columns:1fr 1fr}.cols{grid-template-columns:1fr}.kpi b{font-size:24px}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">🏠 Marketing desk</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body" id="desk"><div class="box"><div class="muted">Loading…</div></div></div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+const n = x => Number(x || 0).toLocaleString('en-IN');
+const SRC = { facebook: 'Facebook', instagram: 'Instagram', meta_ad: 'Facebook / Instagram ads', google: 'Google Maps', website: 'School website',
+  whatsapp: 'WhatsApp', walk_in: 'Walk-in / QR', phone: 'Phone call', referral: 'Parent referral', other: 'Other' };
+function trend(now, prev, word) {
+  if (!prev) return '<span>' + word + '</span>';
+  const d = now - prev;
+  return d >= 0 ? '<span class="up">▲ ' + n(d) + ' more than last month</span>' : '<span class="dn">▼ ' + n(-d) + ' fewer than last month</span>';
+}
+function when(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' }) + ', ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+}
+function todo(cls, ic, text, sub, href, go) {
+  return '<a class="todo ' + cls + '" href="' + href + '"><div class="ic">' + ic + '</div><div>' + text + (sub ? '<small>' + sub + '</small>' : '') + '</div><span class="go">' + (go || 'Open') + ' →</span></a>';
+}
+
+function render(d) {
+  const p = d.posts, e = d.enquiries, w = d.website, so = d.social;
+  const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }));
+  const hi = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
+  // To-dos — most important first
+  const t = [];
+  if (e.calls_due) t.push(todo('red', '📞', '<b>' + n(e.calls_due) + '</b> parent' + (e.calls_due > 1 ? 's' : '') + ' to call back today', 'From admission enquiries — a quick call turns an enquiry into a school visit.', 'enquiries.html', 'Call list'));
+  if (!so.facebook) t.push(todo('red', '🔗', 'Connect Facebook & Instagram', 'Needed for posting by itself.', 'social-posts.html#settings', 'Connect'));
+  if (p.waiting) t.push(todo('', '⏳', '<b>' + n(p.waiting) + '</b> post' + (p.waiting > 1 ? 's' : '') + ' waiting for your approval', '', 'social-posts.html#wait', 'Check'));
+  if (p.ready_no_time) t.push(todo('', '🕒', '<b>' + n(p.ready_no_time) + '</b> approved post' + (p.ready_no_time > 1 ? 's have' : ' has') + ' no posting time', 'Give a time and it posts by itself.', 'social-posts.html#ready', 'Schedule'));
+  if (d.birthdays_week) t.push(todo('', '🎂', '<b>' + n(d.birthdays_week) + '</b> birthday' + (d.birthdays_week > 1 ? 's' : '') + ' this week', 'Birthday posters go at 8 AM on the day.', 'social-posts.html#sposters', 'See'));
+  if (!w) t.push(todo('', '🌐', 'Make your school website', 'About 15 minutes — the AI writes the text.', 'school-website.html', 'Start'));
+  else if (!w.published) t.push(todo('', '🌐', 'Your website is not published yet', w.has_about ? 'Check the preview and press Publish.' : 'Add the About text and photos, then Publish.', 'school-website.html', 'Finish'));
+  else if (!w.facilities) t.push(todo('', '🏫', 'Add your facilities to the website', 'Smart classrooms, library, van… with a photo each.', 'school-website.html', 'Add'));
+  if (!d.erp && !d.students) t.push(todo('', '👨‍🎓', 'Upload your students\' list', 'Name, class and date of birth — for birthday posters.', 'grow-students.html', 'Upload'));
+  if (!t.length) t.push(todo('ok', '✅', 'All done for today', 'Posts are going out by themselves. Nothing needs you right now.', 'social-posts.html#cal', 'Calendar'));
+
+  const src = Object.keys(e.by_source || {}).sort((a, b) => e.by_source[b] - e.by_source[a]);
+  const max = Math.max(1, ...src.map(k => e.by_source[k]));
+
+  document.getElementById('desk').innerHTML =
+    '<div class="hello"><div><h1>' + hi + '! 👋</h1><p>Here is how ' + esc(d.school) + ' is doing online this month.</p></div>'
+    + '<div class="acts"><a href="social-posts.html#new">➕ New post</a><a class="l" href="social-posts.html#sposters">🎉 Posters</a><a class="l" href="enquiries.html">📋 Enquiries</a></div></div>'
+
+    + '<div class="kpis">'
+    + '<a class="kpi" href="social-posts.html#results"><small>📱 Posts this month</small><b>' + n(p.month) + '</b>' + trend(p.month, p.prev, 'on Facebook / Instagram') + '</a>'
+    + '<a class="kpi" href="social-posts.html#results"><small>👀 People reached</small><b>' + (p.reach == null ? '—' : n(p.reach)) + '</b><span>' + (p.reach == null ? 'Numbers come in a day after posting' : 'this month, Facebook + Instagram') + '</span></a>'
+    + '<a class="kpi" href="enquiries.html"><small>📋 Admission enquiries</small><b>' + n(e.month) + '</b>' + trend(e.month, e.prev, e.today ? n(e.today) + ' new today' : 'this month') + '</a>'
+    + '<a class="kpi" href="school-website.html"><small>🌐 Website visits</small><b>' + (w && w.published ? n(w.visits_30) : '—') + '</b><span>' + (w && w.published ? 'last 30 days' + (w.visits_today ? ' · ' + n(w.visits_today) + ' today' : '') : 'website not published yet') + '</span></a>'
+    + '</div>'
+
+    + '<div class="cols"><div>'
+    + '<div class="box"><h3>📝 Needs you today</h3>' + t.join('') + '</div>'
+    + '<div class="box"><h3>📅 Going out this week (by itself)</h3>'
+    + (p.coming.length ? p.coming.map(x => '<div class="up-row"><span class="w">' + esc(when(x.at)) + '</span><span>' + esc(x.title) + '</span></div>').join('')
+        : '<div class="muted">Nothing scheduled for the next 7 days. Daily posters and festival wishes add themselves when they are switched on.</div>')
+    + '<div style="margin-top:10px"><a href="social-posts.html#cal" style="color:var(--maroon);font-weight:700;font-size:13px;text-decoration:none">Open calendar →</a></div></div>'
+    + '</div><div>'
+    + '<div class="box"><h3>📋 Where enquiries came from (this month)</h3>'
+    + (src.length ? src.map(k => '<div class="bar"><span>' + esc(SRC[k] || k) + '</span><i style="width:' + Math.round(e.by_source[k] * 100 / max) + '%"></i><b>' + n(e.by_source[k]) + '</b></div>').join('')
+        + (e.admitted ? '<div class="muted" style="margin-top:8px">🎓 ' + n(e.admitted) + ' already admitted</div>' : '')
+        : '<div class="muted">No enquiries yet this month. Share your enquiry form link and QR code — see Admission enquiries → Enquiry Form Links.</div>')
+    + '</div>'
+    + '<div class="box"><h3>🔗 Your channels</h3><div class="chan">'
+    + '<a class="' + (so.facebook ? 'on' : '') + '" href="social-posts.html#settings">' + (so.facebook ? '✓' : '✗') + ' Facebook' + (so.page ? ' · ' + esc(so.page) : '') + '</a>'
+    + '<a class="' + (so.instagram ? 'on' : '') + '" href="social-posts.html#settings">' + (so.instagram ? '✓' : '✗') + ' Instagram</a>'
+    + '<a class="' + (w && w.published ? 'on' : '') + '" href="school-website.html">' + (w && w.published ? '✓' : '✗') + ' Website' + (w && w.published ? ' · ' + esc(w.address) : '') + '</a>'
+    + '<a class="' + (so.google ? 'on' : '') + '" href="social-posts.html#settings" title="Coming soon — waiting for Google\'s approval">' + (so.google ? '✓' : '⏳') + ' Google Maps' + (so.google ? '' : ' (soon)') + '</a>'
+    + '</div></div>'
+    + '</div></div>';
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  try {
+    const r = await fetch('/api/grow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'desk', token: token() }) });
+    if (r.status === 401) { location.href = '../grow.html'; return; }
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Could not load.');
+    render(d);
+  } catch (e) {
+    document.getElementById('desk').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>';
+  }
+});
+</script>
+</body>
+</html>

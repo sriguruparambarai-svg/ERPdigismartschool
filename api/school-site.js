@@ -282,6 +282,18 @@ module.exports = async (req, res) => {
   let body;
   try { body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); }
   catch (e) { return res.status(400).json({ ok: false, error: 'Invalid request.' }); }
+
+  // A parent opened the website → +1 visit for today (Grow's Marketing desk). No login; counts published sites only.
+  if (body.action === 'visit') {
+    try {
+      const v = String(body.s || '');
+      if (/^[a-zA-Z0-9_-]{2,64}$/.test(v)) {
+        const site = ((await sb('GET', 'school_sites?school_id=eq.' + enc(v) + '&published=is.true&select=school_id&limit=1')) || [])[0];
+        if (site) await sb('POST', 'rpc/bump_site_visit', { sid: site.school_id, d: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10) }, { Prefer: 'return=minimal' });
+      }
+    } catch (e) {}
+    return res.status(200).json({ ok: true });
+  }
   const session = verifySessionToken(body.token);
   if (!session) return res.status(401).json({ ok: false, error: 'Session expired. Please log in again.' });
   if (!isFull(session)) return res.status(403).json({ ok: false, error: 'Only the principal / admin can do this.' });

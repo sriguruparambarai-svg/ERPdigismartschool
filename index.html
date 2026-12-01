@@ -569,11 +569,26 @@ async function doLogin() {
     sessionStorage.removeItem('digismart_staff_name');
     sessionStorage.removeItem('digismart_modules');
     toast('Welcome! Loading ' + school.name + '...');
-    setTimeout(() => { window.location.href = 'pages/admission.html'; }, 800);
+    erpOrGrow('pages/admission.html');
   } catch (e) {
     btn.textContent = 'Sign In →'; btn.disabled = false;
     setA('login-alert', '⚠️ Could not sign in. Please check your connection and try again.', 'err');
   }
+}
+
+// Dec 2026: a school with DigiSmart Grow only (no ERP add-on) is sent to Grow, already signed in.
+async function erpOrGrow(page) {
+  try {
+    const token = sessionStorage.getItem('digismart_session_token') || '';
+    const r = await fetch('/api/grow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'whoami', token }) });
+    const d = await r.json();
+    if (d && d.ok && d.erp === false && d.grow) {
+      const q = k => encodeURIComponent(sessionStorage.getItem(k) || '');
+      window.location.href = 'https://grow.digismartschool.com/grow.html#t=' + encodeURIComponent(token) + '&sid=' + q('digismart_school_id') + '&code=' + q('digismart_school_code') + '&staff=' + q('digismart_staff_name');
+      return;
+    }
+  } catch (e) { /* carry on into the ERP as before */ }
+  setTimeout(() => { window.location.href = page; }, 400);
 }
 
 // ── STAFF LOGIN (password checked on the server — api/staff-login.js) ──
@@ -602,7 +617,7 @@ async function tryStaffLogin(email, pw, btn) {
     sessionStorage.setItem('digismart_staff_name', s.staff_name);
     sessionStorage.setItem('digismart_modules', JSON.stringify(s.allowed_modules || []));
     toast('Welcome ' + s.staff_name + '! Loading ' + s.school_name + '...');
-    setTimeout(() => { window.location.href = 'pages/dashboard.html'; }, 800);
+    erpOrGrow('pages/dashboard.html');
   } catch (e) {
     btn.textContent = 'Sign In →'; btn.disabled = false;
     setA('login-alert', '⚠️ Could not sign in. Please check your connection and try again.', 'err');

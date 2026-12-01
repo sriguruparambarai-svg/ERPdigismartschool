@@ -54,7 +54,72 @@ async function sbLoadLogo() {
 }
 // Call renderSidebar('admission') to highlight the correct nav item
 
+// ══ DigiSmart Grow (Dec 2026) ══ — the school's marketing app, at grow.digismartschool.com.
+// The same pages (Social Media Posts, School Website, Admission Enquiries) open with the Grow menu.
+function sbIsGrow() {
+  try { return /^grow\./.test(location.hostname) || sessionStorage.getItem('digismart_app') === 'grow'; } catch (e) { return false; }
+}
+var GROW_URL = 'https://grow.digismartschool.com';
+// The ERP's "Open Grow" link carries the login, so the owner does not sign in twice
+function sbGrowLink(go) {
+  var q = function (k) { try { return encodeURIComponent(sessionStorage.getItem(k) || ''); } catch (e) { return ''; } };
+  var t = q('digismart_session_token');
+  return t ? GROW_URL + '/grow.html#t=' + t + '&sid=' + q('digismart_school_id') + '&code=' + q('digismart_school_code') + '&staff=' + q('digismart_staff_name') + (go ? '&go=' + encodeURIComponent(go) : '') : GROW_URL;
+}
+function renderGrowSidebar() {
+  var staff = typeof USER_ROLE !== 'undefined' && USER_ROLE === 'staff';
+  var lvl = typeof moduleLevel === 'function' ? moduleLevel('social') : 'full';
+  var hasSocial = !staff || (typeof ALLOWED_MODULES !== 'undefined' && ALLOWED_MODULES.indexOf('social') !== -1);
+  var hasEnq = !staff || (typeof ALLOWED_MODULES !== 'undefined' && ALLOWED_MODULES.indexOf('enquiry') !== -1);
+  var full = hasSocial && (!staff || lvl !== 'upload');
+  var erp = sessionStorage.getItem('digismart_has_erp') !== '0';
+  var nav = [];
+  if (full) nav.push({ group: 'Home', items: [{ icon: '🏠', label: 'Marketing desk', href: 'grow-home.html' }] });
+  if (hasSocial) nav.push({ group: 'Social media', items: full ? [
+    { icon: '➕', label: 'New post', href: 'social-posts.html#new' },
+    { icon: '⏳', label: 'Check & approve', href: 'social-posts.html#wait' },
+    { icon: '✅', label: 'Ready to post', href: 'social-posts.html#ready' },
+    { icon: '📅', label: 'Calendar', href: 'social-posts.html#cal' },
+    { icon: '💬', label: 'Inbox', href: 'social-posts.html#inbox' },
+    { icon: '📊', label: 'Results', href: 'social-posts.html#results' },
+    { icon: '📚', label: 'Posted', href: 'social-posts.html#done' }
+  ] : [{ icon: '📸', label: 'Send photos', href: 'social-posts.html' }] });
+  if (full) nav.push({ group: 'Ready-made posters', items: [
+    { icon: '🎉', label: 'School posters', href: 'social-posts.html#sposters' },
+    { icon: '🗓', label: 'Daily posters', href: 'social-posts.html#daily' },
+    { icon: '🪔', label: 'Festival wishes', href: 'social-posts.html#festival' }
+  ] });
+  if (hasEnq) nav.push({ group: 'Admissions', items: [{ icon: '📋', label: 'Admission enquiries', href: 'enquiries.html' }] });
+  if (full) {
+    var setup = [{ icon: '🌐', label: 'School website', href: 'school-website.html' }];
+    if (!erp) setup.push({ icon: '👨‍🎓', label: 'Students (for birthdays)', href: 'grow-students.html' });
+    setup.push({ icon: '⚙️', label: 'Connect & settings', href: 'social-posts.html#settings' });
+    nav.push({ group: 'Setup', items: setup });
+  }
+  var html = '<div class="sidebar-brand"><div class="brand-logo" id="brand-logo">' + sbEsc(sbInitials(sbSchoolName())) + '</div>'
+    + '<div class="brand-text"><div class="name" style="line-height:1.3">' + sbEsc(sbSchoolName()) + '</div><div class="tagline">✦ DigiSmart Grow</div></div></div>'
+    + '<div style="margin:0 14px 12px;display:flex;gap:6px">'
+    + '<a href="javascript:void(0)" onclick="erpLogout()" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;color:#E8C99A;font-size:12px;font-weight:600;text-decoration:none">🚪 Logout</a>'
+    + (erp && !staff ? '<a href="https://erp.digismartschool.com" target="_blank" rel="noopener" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;color:#E8C99A;font-size:12px;font-weight:600;text-decoration:none">ERP ↗</a>' : '')
+    + '</div>';
+  if (staff && typeof STAFF_NAME !== 'undefined' && STAFF_NAME) {
+    html += '<div style="margin:0 14px 10px;padding:8px 10px;background:rgba(255,255,255,.08);border-radius:8px;font-size:11px;color:#E8C99A">👤 ' + sbEsc(STAFF_NAME) + ' <span style="opacity:.7">· Staff</span></div>';
+  }
+  nav.forEach(function (g) {
+    html += '<div class="nav-group"><div class="nav-group-label">' + g.group + '</div>';
+    g.items.forEach(function (it) {
+      html += '<a href="' + it.href + '" class="nav-item ' + (sbIsCurrent(it.href) ? 'active' : '') + '"><span class="icon">' + it.icon + '</span>' + it.label + '</a>';
+    });
+    html += '</div>';
+  });
+  document.getElementById('sidebar').innerHTML = html;
+  sbLoadLogo();
+  mountMobileMenu();
+  if (!window.__sbHash) { window.__sbHash = true; window.addEventListener('hashchange', sbMarkCurrent); }
+}
+
 async function renderSidebar(activePage) {
+  if (sbIsGrow()) { renderGrowSidebar(activePage); return; }
   // ── PAGE GUARD (Staff Logins feature) ──
   // If a staff member opens a page they don't have permission for
   // (even by typing the URL directly), send them back to Dashboard.
@@ -125,10 +190,19 @@ async function renderSidebar(activePage) {
   try {
     const { data } = await supabase.from('schools').select('has_social').eq('school_id', SCHOOL_ID).single();
     if (data && data.has_social) {
-      nav.find(g => g.group === 'Parents').items.push({ id:'social', icon:'📱', label:'Social Media Posts', href:'social-posts.html' });
-      // Nov 2026: 🌐 School Website — made from ERP data; comes with Social Media Posts (owner / principal only)
-      if (typeof USER_ROLE === 'undefined' || USER_ROLE !== 'staff') {
-        nav.find(g => g.group === 'Parents').items.push({ id:'social', icon:'🌐', label:'School Website', href:'school-website.html' });
+      // Dec 2026: Social Media Posts, School Website and Admission Enquiries now live in DigiSmart Grow
+      // (grow.digismartschool.com) — the ERP shows one link that opens Grow already signed in.
+      const st = nav.find(g => g.group === 'Students');
+      st.items = st.items.filter(it => it.href !== 'enquiries.html');
+      nav.find(g => g.group === 'Home').items.push({ id:'social', icon:'✦', label:'DigiSmart Grow ↗', href: sbGrowLink(), ext: true });
+      // An old bookmark to a page that moved → open it in Grow
+      const here = (location.pathname.split('/').pop() || '').toLowerCase();
+      if (['social-posts.html', 'school-website.html', 'enquiries.html'].indexOf(here) !== -1) {
+        window.location.replace(sbGrowLink(here + (location.hash || '')));
+        return;
+      }
+      if (typeof hasModuleAccess === 'function' && !hasModuleAccess('social') && hasModuleAccess('enquiry')) {
+        nav.find(g => g.group === 'Home').items.push({ id:'enquiry', icon:'✦', label:'Enquiries (Grow) ↗', href: sbGrowLink(), ext: true });
       }
     }
   } catch(e) { /* fails silently — menu just won't show if flag can't be checked */ }
@@ -190,8 +264,8 @@ async function renderSidebar(activePage) {
   visibleNav.forEach(group => {
     html += `<div class="nav-group"><div class="nav-group-label">${group.group}</div>`;
     group.items.forEach(item => {
-      const isActive = sbIsCurrent(item.href);
-      html += `<a href="${item.href}" class="nav-item ${isActive ? 'active' : ''}">
+      const isActive = !item.ext && sbIsCurrent(item.href);
+      html += `<a href="${sbEsc(item.href)}" class="nav-item ${isActive ? 'active' : ''}"${item.ext ? ' target="_blank" rel="noopener"' : ''}>
         <span class="icon">${item.icon}</span>${item.label}
       </a>`;
     });
@@ -280,6 +354,7 @@ async function erpLogout() {
       await supabase.auth.signOut();
     }
   } catch (e) { /* ignore — clearing session below is what matters */ }
+  var grow = sbIsGrow();
   sessionStorage.clear();
-  window.location.href = '../index.html';
+  window.location.href = grow ? '../grow.html' : '../index.html';
 }

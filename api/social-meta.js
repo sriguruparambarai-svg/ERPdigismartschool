@@ -72,8 +72,8 @@ function isFull(session) {
 }
 
 // A short-lived signed note that says which school started the Facebook login
-function makeState(sid) {
-  const p = Buffer.from(JSON.stringify({ sid, exp: Date.now() + 15 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
+function makeState(sid, app) {
+  const p = Buffer.from(JSON.stringify({ sid, app: app === 'grow' ? 'grow' : undefined, exp: Date.now() + 15 * 60000, n: crypto.randomBytes(6).toString('hex') })).toString('base64url');
   return p + '.' + crypto.createHmac('sha256', getServiceKey()).update('meta-state:' + p).digest('hex');
 }
 function readState(s) {
@@ -119,12 +119,16 @@ async function graph(method, path, params) {
   return data;
 }
 
+// Dec 2026: DigiSmart Grow runs at grow.digismartschool.com, but the Facebook login always comes back to the
+// ERP address that is registered in the Meta app; from there it sends the principal back to Grow.
+function reqHost(req) { return String(req.headers['x-forwarded-host'] || req.headers.host || ''); }
 function redirectUri(req) {
-  return process.env.META_REDIRECT_URI || ('https://' + (req.headers['x-forwarded-host'] || req.headers.host) + '/api/social-meta');
+  const h = /^grow\./.test(reqHost(req)) ? 'erp.digismartschool.com' : reqHost(req);
+  return process.env.META_REDIRECT_URI || ('https://' + h + '/api/social-meta');
 }
-function back(res, req, hash) {
+function back(res, req, hash, app) {
   res.statusCode = 302;
-  res.setHeader('Location', 'https://' + (req.headers['x-forwarded-host'] || req.headers.host) + '/pages/social-posts.html#' + hash);
+  res.setHeader('Location', (app === 'grow' ? 'https://grow.digismartschool.com' : 'https://' + reqHost(req)) + '/pages/social-posts.html#' + hash);
   res.end();
 }
 function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max); }
@@ -560,7 +564,7 @@ async function runSchedule() {
             { Prefer: 'return=minimal,resolution=ignore-duplicates' }).catch(() => null);
           if (P.pushReady()) {
             const subs = ((await P.ownerSubs(row.school_id, 'owner')) || []).concat((await P.ownerSubs(row.school_id, 'principal')) || []);
-            if (subs.length) await P.sendToSubs(subs, () => ({ title, body, tag: kind, url: 'https://erp.digismartschool.com/pages/social-posts.html#inbox' }), false).catch(() => null);
+            if (subs.length) await P.sendToSubs(subs, () => ({ title, body, tag: kind, url: 'https://grow.digismartschool.com/pages/social-posts.html#inbox' }), false).catch(() => null);
           }
           out.inbox++;
         }
@@ -586,9 +590,10 @@ module.exports = async (req, res) => {
       try { return res.status(200).json(await runSchedule()); }
       catch (e) { return res.status(500).json({ ok: false, error: e.message }); }
     }
-    if (q.error) return back(res, req, 'meta_error=' + enc(str(q.error_description || q.error, 200)));
+    const app = (readState(q.state) || {}).app;
+    if (q.error) return back(res, req, 'meta_error=' + enc(str(q.error_description || q.error, 200)), app);
     const st = readState(q.state);
-    if (!st || !q.code) return back(res, req, 'meta_error=' + enc('The Facebook login link expired. Please press Connect again.'));
+    if (!st || !q.code) return back(res, req, 'meta_error=' + enc('The Facebook login link expired. Please press Connect again.'), app);
     try {
       const short = await graph('GET', '/oauth/access_token', {
         client_id: appId(), client_secret: appSecret(), redirect_uri: redirectUri(req), code: String(q.code)
@@ -605,17 +610,17 @@ module.exports = async (req, res) => {
         ig_id: p.instagram_business_account ? p.instagram_business_account.id : null,
         ig: p.instagram_business_account ? (p.instagram_business_account.username || '') : ''
       }));
-      if (!list.length) return back(res, req, 'meta_error=' + enc('No Facebook Pages were shared. Press Connect again and tick your school page.'));
+      if (!list.length) return back(res, req, 'meta_error=' + enc('No Facebook Pages were shared. Press Connect again and tick your school page.'), app);
       if (list.length === 1) {
         const p = list[0];
         await saveSettings(st.sid, { meta_page_id: p.id, meta_page_name: p.name, meta_page_token: p.token,
           meta_ig_id: p.ig_id, meta_ig_username: p.ig, meta_pending: null, meta_connected_at: new Date().toISOString() });
-        return back(res, req, 'meta=connected');
+        return back(res, req, 'meta=connected', app);
       }
       await saveSettings(st.sid, { meta_pending: list });
-      return back(res, req, 'meta=choose');
+      return back(res, req, 'meta=choose', app);
     } catch (e) {
-      return back(res, req, 'meta_error=' + enc(e.message));
+      return back(res, req, 'meta_error=' + enc(e.message), app);
     }
   }
 
@@ -637,7 +642,7 @@ module.exports = async (req, res) => {
 
     if (action === 'start') {
       if (!appId() || !appSecret()) return res.status(500).json({ ok: false, error: 'META_APP_ID / META_APP_SECRET are not set in Vercel yet.' });
-      const p = { client_id: appId(), redirect_uri: redirectUri(req), state: makeState(sid), response_type: 'code' };
+      const p = { client_id: appId(), redirect_uri: redirectUri(req), state: makeState(sid, /^grow\./.test(reqHost(req)) ? 'grow' : ''), response_type: 'code' };
       if (process.env.META_CONFIG_ID) p.config_id = process.env.META_CONFIG_ID;
       else p.scope = SCOPES.join(',');
       return res.status(200).json({ ok: true, url: 'https://www.facebook.com/' + GRAPH_VER + '/dialog/oauth?' + new URLSearchParams(p).toString() });
