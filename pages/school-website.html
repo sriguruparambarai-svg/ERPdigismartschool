@@ -109,11 +109,11 @@ function render() {
     + '<div class="card mb-3"><div class="card-title">🔗 Web address</div>'
     + '<div class="help" style="margin:4px 0">Free address (works now): <b>' + esc(info.free_url) + '</b></div>'
     + '<div class="w-grid">' + field('f-domain', 'Your own web address (if you bought one)', s.domain, 'e.g. arkglobalschool.in') + '</div>'
-    + '<div class="help" style="margin-top:8px">After saving your own address, ask DigiSmart support to add it in Vercel, then add these 2 lines in your domain company\'s <b>DNS</b> settings (GoDaddy → My Products → your domain → DNS):</div>'
+    + '<div class="help" style="margin-top:8px">After saving your own address, ask <b>DigiSmart support</b> to connect it. Support adds it on the DigiSmart server and gives you <b>2 lines</b> to add in your domain company\'s <b>DNS</b> settings (Hostinger / GoDaddy → your domain → DNS):</div>'
     + '<table class="dns"><tr><th>Type</th><th>Name</th><th>Value</th></tr>'
-    + '<tr><td>A</td><td><code>@</code></td><td><code>76.76.21.21</code></td></tr>'
-    + '<tr><td>CNAME</td><td><code>www</code></td><td><code>cname.vercel-dns.com</code></td></tr></table>'
-    + '<div class="help" style="margin-top:6px">Remove any other <b>A</b> record for <code>@</code> (GoDaddy adds a "Parked" one). It can take up to a few hours to start working.</div></div>'
+    + '<tr><td>A</td><td><code>@</code></td><td>the number support gives you</td></tr>'
+    + '<tr><td>CNAME</td><td><code>www</code></td><td>the address support gives you</td></tr></table>'
+    + '<div class="help" style="margin-top:6px">Remove any other <b>A</b> or <b>AAAA</b> record for <code>@</code> and any other <b>www</b> record (domain companies add "parking" ones). It can take up to a few hours to start working.</div></div>'
 
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
@@ -192,6 +192,9 @@ function publish(on) {
   save({ published: on });
 }
 (async () => {
+  try { renderSidebar('social'); } catch (e) {}
+  const td = document.getElementById('today-date');
+  if (td) td.textContent = new Date().toLocaleDateString('en-IN', { weekday:'long', day:'2-digit', month:'short', year:'numeric' });
   try {
     info = await api('get');
     site = info.site; photos = (site.photos || []).slice();
