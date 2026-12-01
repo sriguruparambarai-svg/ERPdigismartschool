@@ -18,6 +18,7 @@
 // Table: school_sites (step-school-website.sql)
 
 const crypto = require('crypto');
+const R = require('./_site-render');
 
 const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const BUCKET = 'social-posts';
@@ -61,6 +62,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/principal_|vision|mission|facilities|achievements|show_notices|show_toppers|show_parent/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The new website sections are not set up yet. Please run step-school-website-2.sql in Supabase once.');
     if (/duplicate key/i.test(msg) && /domain/.test(msg)) throw new Error('That web address is already used by another school.');
     if (/duplicate key/i.test(msg) && /slug/.test(msg)) throw new Error('That short name is already taken. Please choose another.');
     throw new Error(msg);
@@ -96,173 +98,65 @@ async function latestPosts(sid, n) {
   } catch (e) { return []; }
 }
 
+// Notices the school made in School Posters (holiday, PTM, exam …) — last 12 months
+async function latestNotices(sid) {
+  try {
+    const since = new Date(Date.now() - 365 * 86400000).toISOString();
+    const rows = (await sb('GET', 'social_posts?school_id=eq.' + encodeURIComponent(sid) + '&class_name=eq.Notices&status=in.(posted,approved)'
+      + '&created_at=gte.' + encodeURIComponent(since) + '&select=id,title,caption_en,photos,note,posted_at,created_at&order=created_at.desc&limit=40')) || [];
+    return rows.map(r => {
+      const m = String(r.note || '').match(/^notice:(\d{4}-\d{2}-\d{2})/);
+      const photo = (r.photos || []).find(u => okUrl(u, postPhotoBase(sid))) || '';
+      return { title: str(r.title, 120), text: str(r.caption_en, 600), date: m ? m[1] : String(r.posted_at || r.created_at || '').slice(0, 10), photo };
+    }).sort((a, b) => (a.date < b.date ? 1 : -1));
+  } catch (e) { return []; }
+}
+// Class toppers of the latest exam published to parents — the same rank rule as the toppers posters.
+// Name + class + rank only (no marks); children whose parents said "no photos" are left out.
+async function latestToppers(sid) {
+  try {
+    const enc = encodeURIComponent;
+    const exam = ((await sb('GET', 'exams?school_id=eq.' + enc(sid) + '&published_to_parents=is.true'
+      + '&select=id,name,classes&order=end_date.desc.nullslast&limit=1')) || [])[0];
+    if (!exam) return null;
+    const marks = (await sb('GET', 'exam_marks?exam_id=eq.' + enc(exam.id) + '&select=student_id,class,marks_obtained,max_marks,is_pass,is_absent&limit=50000')) || [];
+    const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+    const byClass = {};
+    for (const m of marks) {
+      const C = byClass[String(m.class || '')] = byClass[String(m.class || '')] || {};
+      const x = C[String(m.student_id)] = C[String(m.student_id)] || { total: 0, bad: false };
+      x.total += m.is_absent ? 0 : num(m.marks_obtained);
+      if (m.is_absent || m.is_pass === false) x.bad = true;
+    }
+    const settings = ((await sb('GET', 'social_settings?school_id=eq.' + enc(sid) + '&select=no_photo_ids&limit=1')) || [])[0] || {};
+    const hidden = new Set(Array.isArray(settings.no_photo_ids) ? settings.no_photo_ids.map(String) : []);
+    const tops = {}, ids = [];
+    Object.keys(byClass).forEach(cl => {
+      const ranked = Object.keys(byClass[cl]).filter(k => !byClass[cl][k].bad && !hidden.has(k)).map(k => ({ id: k, total: byClass[cl][k].total }));
+      ranked.forEach(r => { r.rank = ranked.filter(o => o.total > r.total + 1e-9).length + 1; });
+      tops[cl] = ranked.filter(r => r.rank <= 3).sort((a, b) => a.rank - b.rank || b.total - a.total).slice(0, 6);
+      tops[cl].forEach(r => ids.push(r.id));
+    });
+    if (!ids.length) return null;
+    const studs = (await sb('GET', 'students?school_id=eq.' + enc(sid) + '&id=in.(' + ids.map(enc).join(',') + ')&select=id,full_name&limit=500')) || [];
+    const nm = {}; studs.forEach(x => { nm[String(x.id)] = str(x.full_name, 60); });
+    const order = (Array.isArray(exam.classes) && exam.classes.length ? exam.classes.slice() : []);
+    Object.keys(tops).forEach(cl => { if (order.indexOf(cl) === -1) order.push(cl); });
+    const classes = order.filter(cl => tops[cl] && tops[cl].length)
+      .map(cl => ({ class: str(cl, 30), toppers: tops[cl].filter(r => nm[r.id]).map(r => ({ name: nm[r.id], rank: r.rank })) }))
+      .filter(cl => cl.toppers.length);
+    return classes.length ? { exam: str(exam.name, 80), classes } : null;
+  } catch (e) { return null; }
+}
+function cleanList(list, sid, max, withDate) {
+  return (Array.isArray(list) ? list : []).map(x => {
+    const o = { title: str(x && x.title, 80), text: str(x && x.text, 300), photo: x && okUrl(x.photo, sitePhotoBase(sid)) ? x.photo : '' };
+    if (withDate) o.date = /^\d{4}-\d{2}-\d{2}$/.test(String(x && x.date)) ? x.date : '';
+    return o;
+  }).filter(x => x.title).slice(0, max);
+}
+
 // ════════ The website ════════
-function shortText(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s\S*$/, '') + '…' : t; }
-function niceDate(iso) {
-  try { return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; }
-}
-function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
-
-function renderSite(o) {
-  const { site, school, logo, posts, sid, preview, url } = o;
-  const name = school.name || 'Our School';
-  const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
-  const hero = photos[0] || (posts[0] && posts[0].photos[0]) || '';
-  const phone = str(site.phone || school.phone, 20), wa = waNumber(site.whatsapp || site.phone || school.phone);
-  const enquire = ERP + '/enquiry.html?s=' + encodeURIComponent(sid) + '&src=website';
-  const address = str(site.address, 300);
-  const mapQ = encodeURIComponent(name + ', ' + (address || school.city || ''));
-  const mapLink = /^https:\/\//.test(site.map_url || '') && !/["'<>\s]/.test(site.map_url) ? site.map_url : 'https://www.google.com/maps/search/?api=1&query=' + mapQ;
-  const facts = [site.board && ['📘', 'Curriculum', site.board], (site.classes || school.classes) && ['🎒', 'Classes', site.classes || school.classes],
-    site.established && ['🏫', 'Since', site.established], site.timings && ['🕘', 'School timings', site.timings]].filter(Boolean);
-  const hl = (Array.isArray(site.highlights) ? site.highlights : []).map(h => str(h, 80)).filter(Boolean).slice(0, 8);
-  const desc = shortText(site.tagline ? site.tagline + '. ' + (site.about_en || '') : (site.about_en || name), 158);
-  const ld = { '@context': 'https://schema.org', '@type': 'School', name, url, description: desc,
-    telephone: phone || undefined, image: hero || logo || undefined, logo: logo || undefined,
-    address: address ? { '@type': 'PostalAddress', streetAddress: address, addressCountry: 'IN' } : undefined };
-  const nav = [site.about_en && ['#about', 'About'], photos.length && ['#photos', 'Photos'], site.show_posts !== false && posts.length && ['#news', 'News'], ['#contact', 'Contact']].filter(Boolean);
-
-  return `<!DOCTYPE html>
-<html lang="en"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(name)}${site.tagline ? ' — ' + esc(shortText(site.tagline, 60)) : ''}</title>
-<meta name="description" content="${esc(desc)}">
-${preview ? '<meta name="robots" content="noindex">' : ''}
-<link rel="canonical" href="${esc(url)}">
-<meta property="og:type" content="website"><meta property="og:title" content="${esc(name)}"><meta property="og:description" content="${esc(desc)}">
-${hero ? '<meta property="og:image" content="' + esc(hero) + '">' : ''}<meta property="og:url" content="${esc(url)}">
-${logo ? '<link rel="icon" href="' + esc(logo) + '">' : ''}
-<meta name="theme-color" content="#6B1A1A">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Mukta:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500&display=swap" rel="stylesheet">
-<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>
-<style>
-:root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:Mukta,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--s2);line-height:1.6;font-size:17px}
-a{color:inherit}
-img{max-width:100%;display:block}
-.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
-h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.15;margin:0}
-.ta{font-family:"Noto Sans Tamil",Mukta,sans-serif}
-.pv{background:#FBF1DC;color:#8A6410;text-align:center;font-size:14px;padding:8px}
-header{position:sticky;top:0;z-index:20;background:rgba(251,246,238,.94);backdrop-filter:blur(8px);border-bottom:1px solid #EADBC6}
-header .wrap{display:flex;align-items:center;gap:14px;height:68px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;min-width:0}
-.brand img{width:44px;height:44px;border-radius:50%;object-fit:contain;background:#fff;border:1px solid #EADBC6}
-.brand b{font-family:Fraunces,Georgia,serif;color:var(--m);font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-nav.top{margin-left:auto;display:flex;gap:22px;align-items:center}
-nav.top a{text-decoration:none;color:var(--mut);font-weight:500;font-size:15px}
-nav.top a:hover{color:var(--m)}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px;border:0;cursor:pointer}
-.btn.gold{background:var(--g);color:#3A1A0E}.btn.gold:hover{background:#D8B25C}
-.btn.line{border:1.5px solid rgba(255,255,255,.7);color:#fff}
-.btn.sm{padding:9px 16px;font-size:14px;white-space:nowrap}
-.hero{position:relative;min-height:560px;display:flex;align-items:flex-end;color:#fff;background:var(--m) center/cover no-repeat}
-.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(43,12,10,.15) 0%,rgba(43,12,10,.55) 55%,rgba(43,12,10,.92) 100%)}
-.hero .wrap{position:relative;padding-top:120px;padding-bottom:64px;width:100%}
-.hero .kick{display:inline-block;background:rgba(201,161,74,.95);color:#3A1A0E;font-weight:600;font-size:13px;letter-spacing:.06em;text-transform:uppercase;padding:5px 12px;border-radius:999px;margin-bottom:16px}
-.hero h1{font-size:clamp(36px,6vw,64px);max-width:820px}
-.hero p.tag{font-size:clamp(18px,2.2vw,22px);max-width:680px;margin:14px 0 26px;color:#F5E6C8}
-.hero .acts{display:flex;gap:12px;flex-wrap:wrap}
-.facts{background:var(--m);color:#F5E6C8}
-.facts .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0}
-.fact{padding:22px 18px;border-left:1px solid rgba(233,210,154,.18)}
-.fact:first-child{border-left:0}
-.fact small{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--g2)}
-.fact b{font-size:18px;color:#fff;font-weight:600}
-section{padding:80px 0}
-.eyebrow{color:var(--m2);font-weight:600;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
-h2{font-size:clamp(28px,4vw,42px);color:var(--m);margin-bottom:22px}
-.about{display:grid;grid-template-columns:1.25fr 1fr;gap:56px;align-items:start}
-.about p{margin:0 0 14px;color:#43372F}
-.about .ta p{font-size:16px;color:var(--mut)}
-.hl{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
-.hl li{display:flex;gap:10px;align-items:flex-start;font-weight:500}
-.hl li:before{content:"";flex:0 0 9px;height:9px;margin-top:9px;border-radius:50%;background:var(--g)}
-.about .pic{border-radius:22px;overflow:hidden;aspect-ratio:4/5;background:var(--s);box-shadow:0 18px 40px rgba(107,26,26,.18)}
-.about .pic img{width:100%;height:100%;object-fit:cover}
-.band{background:var(--s)}
-.grid{columns:3 260px;column-gap:14px}
-.grid a{display:block;margin:0 0 14px;border-radius:14px;overflow:hidden;break-inside:avoid;background:#EADBC6}
-.grid img{width:100%;transition:transform .35s}
-.grid a:hover img{transform:scale(1.03)}
-.posts{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px}
-.post{background:#fff;border-radius:18px;overflow:hidden;border:1px solid #EFE3D2;display:flex;flex-direction:column}
-.post .ph{aspect-ratio:4/3;background:#EADBC6}
-.post .ph img{width:100%;height:100%;object-fit:cover}
-.post .bd{padding:16px 18px 20px}
-.post time{font-size:13px;color:var(--mut)}
-.post h3{font-size:19px;color:var(--m);margin:4px 0 8px}
-.post p{margin:0;font-size:15px;color:#4A3F37}
-.cta{background:linear-gradient(120deg,var(--m) 0%,var(--m2) 100%);color:#F5E6C8;border-radius:26px;padding:48px;display:flex;gap:28px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.cta h2{color:#fff;margin:0 0 8px}
-.cta p{margin:0;max-width:560px}
-.contact{display:grid;grid-template-columns:1fr 1.2fr;gap:40px}
-.ci{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid #EADBC6}
-.ci .ic{flex:0 0 42px;height:42px;border-radius:12px;background:var(--s);display:flex;align-items:center;justify-content:center;font-size:19px}
-.ci small{display:block;color:var(--mut);font-size:13px}
-.ci a,.ci span{font-weight:600;text-decoration:none}
-.map{border-radius:20px;overflow:hidden;min-height:340px;background:var(--s);border:1px solid #EADBC6}
-.map iframe{width:100%;height:100%;min-height:340px;border:0}
-footer{background:#2B110E;color:#C9B49A;padding:28px 0;font-size:14px}
-footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
-footer a{color:var(--g2)}
-.float{position:fixed;right:16px;bottom:16px;z-index:30;display:flex;flex-direction:column;gap:10px}
-.float a{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.25);text-decoration:none;font-size:24px}
-.float .w{background:#25D366;color:#fff}.float .c{background:var(--g);color:#3A1A0E}
-@media(max-width:860px){nav.top a:not(.btn){display:none}.about,.contact{grid-template-columns:1fr;gap:30px}.hl{grid-template-columns:1fr}.hero{min-height:480px}section{padding:56px 0}.cta{padding:32px 24px}.facts .wrap{grid-template-columns:1fr 1fr}.fact{padding:16px 10px;border-left:0}.fact b{font-size:16px}.brand b{font-size:17px}.about .pic{aspect-ratio:4/3}}
-</style></head><body>
-${preview ? '<div class="pv">👀 Preview — this website is not published yet. Only people with this link can see it.</div>' : ''}
-<header><div class="wrap">
-  <a class="brand" href="#top">${logo ? '<img src="' + esc(logo) + '" alt="">' : ''}<b>${esc(name)}</b></a>
-  <nav class="top">${nav.map(n => '<a href="' + n[0] + '">' + n[1] + '</a>').join('')}<a class="btn gold sm" href="${esc(enquire)}">Enquire</a></nav>
-</div></header>
-
-<div class="hero" id="top"${hero ? ' style="background-image:url(\'' + esc(hero) + '\')"' : ''}><div class="wrap">
-  <span class="kick">Admissions open</span>
-  <h1>${esc(name)}</h1>
-  ${site.tagline ? '<p class="tag">' + esc(site.tagline) + '</p>' : '<p class="tag">' + esc([site.board, school.city].filter(Boolean).join(' · ')) + '</p>'}
-  <div class="acts"><a class="btn gold" href="${esc(enquire)}">✍️ Enquire for admission</a>${phone ? '<a class="btn line" href="tel:' + esc(digits(phone)) + '">📞 Call ' + esc(phone) + '</a>' : ''}</div>
-</div></div>
-
-${facts.length ? '<div class="facts"><div class="wrap">' + facts.map(f => '<div class="fact"><small>' + f[0] + ' ' + esc(f[1]) + '</small><b>' + esc(f[2]) + '</b></div>').join('') + '</div></div>' : ''}
-
-${site.about_en ? `<section id="about"><div class="wrap about">
-  <div><div class="eyebrow">About us</div><h2>Welcome to ${esc(name)}</h2>${para(site.about_en)}
-    ${site.about_ta ? '<div class="ta">' + para(site.about_ta) + '</div>' : ''}
-    ${hl.length ? '<ul class="hl">' + hl.map(h => '<li>' + esc(h) + '</li>').join('') + '</ul>' : ''}</div>
-  ${photos[1] || hero ? '<div class="pic"><img src="' + esc(photos[1] || hero) + '" alt="' + esc(name) + '" loading="lazy"></div>' : ''}
-</div></section>` : ''}
-
-${photos.length > 1 ? `<section id="photos" class="band"><div class="wrap"><div class="eyebrow">Life at school</div><h2>Our school in pictures</h2>
-  <div class="grid">${photos.slice(photos.length > 3 ? 1 : 0).map(u => '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(name) + ' photo" loading="lazy"></a>').join('')}</div>
-</div></section>` : ''}
-
-${site.show_posts !== false && posts.length ? `<section id="news"><div class="wrap"><div class="eyebrow">What's happening</div><h2>Latest from school</h2>
-  <div class="posts">${posts.slice(0, 6).map(p => '<article class="post"><div class="ph"><img src="' + esc(p.photos[0]) + '" alt="' + esc(p.title || name) + '" loading="lazy"></div><div class="bd"><time>' + esc(niceDate(p.posted_at)) + '</time><h3>' + esc(p.title || 'School news') + '</h3><p>' + esc(shortText(p.caption_en, 160)) + '</p></div></article>').join('')}</div>
-</div></section>` : ''}
-
-<section style="padding-top:${site.show_posts !== false && posts.length ? '0' : '80px'}"><div class="wrap"><div class="cta">
-  <div><h2>Admissions are open</h2><p>Tell us a little about your child and we will call you back to arrange a school visit.</p></div>
-  <a class="btn gold" href="${esc(enquire)}">✍️ Enquire for admission</a>
-</div></div></section>
-
-<section id="contact" class="band"><div class="wrap contact">
-  <div><div class="eyebrow">Visit us</div><h2>Contact</h2>
-    ${address ? '<div class="ci"><div class="ic">📍</div><div><small>Address</small><span>' + esc(address) + '</span><br><a href="' + esc(mapLink) + '" target="_blank" rel="noopener" style="font-weight:500;color:var(--m2)">Get directions →</a></div></div>' : ''}
-    ${phone ? '<div class="ci"><div class="ic">📞</div><div><small>Phone</small><a href="tel:' + esc(digits(phone)) + '">' + esc(phone) + '</a></div></div>' : ''}
-    ${wa ? '<div class="ci"><div class="ic">💬</div><div><small>WhatsApp</small><a href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener">Chat with the school office</a></div></div>' : ''}
-    ${site.email ? '<div class="ci"><div class="ic">✉️</div><div><small>Email</small><a href="mailto:' + esc(site.email) + '">' + esc(site.email) + '</a></div></div>' : ''}
-    ${site.timings ? '<div class="ci"><div class="ic">🕘</div><div><small>School timings</small><span>' + esc(site.timings) + '</span></div></div>' : ''}
-  </div>
-  <div class="map"><iframe loading="lazy" title="Map" src="https://maps.google.com/maps?q=${mapQ}&z=15&output=embed"></iframe></div>
-</div></section>
-
-<footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(name)}</span><span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
-<div class="float">${wa ? '<a class="w" href="https://wa.me/' + esc(wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${phone ? '<a class="c" href="tel:' + esc(digits(phone)) + '" aria-label="Call">📞</a>' : ''}</div>
-</body></html>`;
-}
 function notFound(res, msg) {
   res.statusCode = 404;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -291,11 +185,13 @@ async function aiWrite(facts) {
     + 'Rules: warm, simple English a parent in a Tamil Nadu town understands. No exaggeration, no "best school", never mention other schools, '
     + 'no fees, no phone numbers. Tamil must be natural, simple everyday Tamil (not word-by-word translation, not old literary Tamil).\n'
     + 'Reply with JSON only: {"tagline": one line under 12 words, "about_en": 2 short paragraphs (together under 110 words) separated by a blank line, '
-    + '"about_ta": the same meaning in natural Tamil in 1–2 short paragraphs, "highlights": 4 to 6 short points (each under 6 words) taken from the facts}';
+    + '"about_ta": the same meaning in natural Tamil in 1–2 short paragraphs, "highlights": 4 to 6 short points (each under 6 words) taken from the facts, '
+    + '"vision": one sentence, "mission": one or two sentences, "principal_msg": a warm 2-paragraph welcome message to parents from the head of the school '
+    + '(together under 120 words, first person, no name or signature)}';
   for (const m of Array.from(new Set([TEXT_MODEL, FALLBACK_MODEL]))) {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: m, max_tokens: 2500, messages: [{ role: 'user', content: prompt }] })
+      body: JSON.stringify({ model: m, max_tokens: 3500, messages: [{ role: 'user', content: prompt }] })
     });
     const raw = await r.text();
     if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) continue;
@@ -304,7 +200,8 @@ async function aiWrite(facts) {
       const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
       const d = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
       return { tagline: str(d.tagline, 120), about_en: str(d.about_en, 1500), about_ta: str(d.about_ta, 2500),
-        highlights: (Array.isArray(d.highlights) ? d.highlights : []).map(h => str(h, 80)).filter(Boolean).slice(0, 8) };
+        highlights: (Array.isArray(d.highlights) ? d.highlights : []).map(h => str(h, 80)).filter(Boolean).slice(0, 8),
+        vision: str(d.vision, 600), mission: str(d.mission, 600), principal_msg: str(d.principal_msg, 2000) };
     } catch (e) { throw new Error('AI wrote something unreadable. Please press Write again.'); }
   }
   throw new Error('AI is not available right now.');
@@ -342,14 +239,35 @@ module.exports = async (req, res) => {
       if (!site) return notFound(res);
       const preview = !site.published && String(q.preview || '') === previewKey(site.school_id);
       if (!site.published && !preview) return notFound(res, 'This school website is coming soon.');
+      const sid = site.school_id;
+      const facilities = cleanList(site.facilities, sid, 12, false);
+      const achievements = cleanList(site.achievements, sid, 30, true).sort((a, b) => (a.date < b.date ? 1 : -1));
+      const showNotices = site.show_notices !== false, showToppers = site.show_toppers !== false;
       if (q.sitemap) {
+        const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements']);
         res.setHeader('Content-Type', 'application/xml');
-        return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'
-          + esc(siteUrl(site)) + '</loc><lastmod>' + String(site.updated_at || new Date().toISOString()).slice(0, 10) + '</lastmod></url></urlset>');
+        return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+          + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
+            + String(site.updated_at || new Date().toISOString()).slice(0, 10) + '</lastmod></url>').join('') + '</urlset>');
       }
-      const school = ((await sb('GET', 'schools?school_id=eq.' + enc(site.school_id) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
-      const [logo, posts] = await Promise.all([schoolLogo(site.school_id), site.show_posts !== false ? latestPosts(site.school_id, 9) : []]);
-      const html = renderSite({ site, school, logo, posts, sid: site.school_id, preview, url: siteUrl(site) });
+      const page = R.PAGES[q.page] ? String(q.page) : 'home';
+      const school = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
+      const wantNotices = showNotices && (page === 'home' || page === 'notices');
+      const wantTops = showToppers && (page === 'home' || page === 'achievements');
+      const [logo, posts, notices, toppers] = await Promise.all([schoolLogo(sid),
+        page === 'home' && site.show_posts !== false ? latestPosts(sid, 9) : [],
+        wantNotices ? latestNotices(sid) : [], wantTops ? latestToppers(sid) : null]);
+      const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
+      const base = site.domain && cleanDomain(host) === site.domain ? '/' : '/school/' + enc(site.slug || sid) + '/';
+      const pq = preview ? '?preview=' + previewKey(sid) : '';
+      const html = R.render({ site: Object.assign({}, site, { principal_photo: okUrl(site.principal_photo, sitePhotoBase(sid)) ? site.principal_photo : '' }),
+        school, logo, posts, notices, toppers, facilities, achievements, photos, sid, preview, page, erp: ERP,
+        hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
+        today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
+        showNotices, showParent: site.show_parent !== false,
+        showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
+        link: pg => base + (pg === 'home' ? '' : pg) + pq,
+        canonical: pg => siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '') });
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', preview ? 'no-store' : 'public, s-maxage=600, stale-while-revalidate=86400');
@@ -407,6 +325,13 @@ module.exports = async (req, res) => {
       if ('highlights' in f) patch.highlights = (Array.isArray(f.highlights) ? f.highlights : []).map(h => str(h, 80)).filter(Boolean).slice(0, 8);
       if ('photos' in f) patch.photos = (Array.isArray(f.photos) ? f.photos : []).filter(u => okUrl(u, sitePhotoBase(sid))).slice(0, 24);
       if ('show_posts' in f) patch.show_posts = f.show_posts !== false;
+      ['show_notices', 'show_toppers', 'show_parent'].forEach(k => { if (k in f) patch[k] = f[k] !== false; });
+      ['principal_name', 'principal_role'].forEach(k => { if (k in f) patch[k] = str(f[k], 80); });
+      ['principal_msg'].forEach(k => { if (k in f) patch[k] = str(f[k], 2000); });
+      ['vision', 'mission'].forEach(k => { if (k in f) patch[k] = str(f[k], 600); });
+      if ('principal_photo' in f) patch.principal_photo = okUrl(f.principal_photo, sitePhotoBase(sid)) ? f.principal_photo : '';
+      if ('facilities' in f) patch.facilities = cleanList(f.facilities, sid, 12, false);
+      if ('achievements' in f) patch.achievements = cleanList(f.achievements, sid, 30, true);
       if ('published' in f) patch.published = f.published === true;
       if ('slug' in f) {
         const s = slugOf(f.slug);

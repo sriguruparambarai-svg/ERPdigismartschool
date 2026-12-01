@@ -71,6 +71,10 @@
       "destination": "/parent/index.html?school=ark-global-school-mqp1gfuc"
     },
     {
+      "source": "/school/:slug/:page(facilities|notices|achievements)",
+      "destination": "/api/school-site?s=:slug&page=:page"
+    },
+    {
       "source": "/school/:slug",
       "destination": "/api/school-site?s=:slug"
     }

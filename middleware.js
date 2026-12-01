@@ -3,7 +3,7 @@
 // For those addresses only, the home page shows the school's website (made by /api/school-site).
 // The ERP's own addresses (erp.digismartschool.com, *.vercel.app, localhost) are never touched.
 
-export const config = { matcher: ['/', '/robots.txt', '/sitemap.xml'] };
+export const config = { matcher: ['/', '/robots.txt', '/sitemap.xml', '/facilities', '/notices', '/achievements'] };
 
 const OWN = /(^|\.)digismartschool\.com$|\.vercel\.app$|^localhost$|^127\.0\.0\.1$/;
 
@@ -13,5 +13,8 @@ export default function middleware(request) {
   const api = new URL('/api/school-site', url);
   if (url.pathname === '/robots.txt') api.searchParams.set('robots', '1');
   if (url.pathname === '/sitemap.xml') api.searchParams.set('sitemap', '1');
+  const page = url.pathname.slice(1);
+  if (page === 'facilities' || page === 'notices' || page === 'achievements') api.searchParams.set('page', page);
+  if (url.searchParams.get('preview')) api.searchParams.set('preview', url.searchParams.get('preview'));
   return fetch(api, { headers: { 'x-site-host': url.hostname } });
 }

@@ -1,0 +1,353 @@
+// DigiSmart ERP — 🌐 School Website: the pages (Dec 2026)
+// Home (short previews of every section) + Facilities, Notices and Achievements pages.
+// Everything here is made on the server from data that api/school-site.js loads.
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max); }
+function digits(v) { return String(v || '').replace(/\D/g, ''); }
+function waNumber(v) { const d = digits(v); return d.length === 10 ? '91' + d : d; }
+function shortText(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s\S*$/, '') + '…' : t; }
+function niceDate(iso) {
+  try { return new Date(String(iso).length === 10 ? iso + 'T00:00:00+05:30' : iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; }
+}
+function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
+const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements' };
+
+const CSS = `
+:root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:Mukta,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--s2);line-height:1.6;font-size:17px}
+a{color:inherit}img{max-width:100%;display:block}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.15;margin:0}
+.ta{font-family:"Noto Sans Tamil",Mukta,sans-serif}
+.pv{background:#FBF1DC;color:#8A6410;text-align:center;font-size:14px;padding:8px}
+header{position:sticky;top:0;z-index:20;background:rgba(251,246,238,.95);backdrop-filter:blur(8px);border-bottom:1px solid #EADBC6}
+header .wrap{display:flex;align-items:center;gap:14px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;min-width:0}
+.brand img{width:44px;height:44px;border-radius:50%;object-fit:contain;background:#fff;border:1px solid #EADBC6}
+.brand b{font-family:Fraunces,Georgia,serif;color:var(--m);font-size:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+nav.top{margin-left:auto;display:flex;gap:20px;align-items:center}
+nav.top a{text-decoration:none;color:var(--mut);font-weight:500;font-size:15px}
+nav.top a:hover,nav.top a.on{color:var(--m)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:600;text-decoration:none;font-size:16px;border:0;cursor:pointer}
+.btn.gold{background:var(--g);color:#3A1A0E}.btn.gold:hover{background:#D8B25C}
+.btn.line{border:1.5px solid rgba(255,255,255,.7);color:#fff}
+.btn.out{border:1.5px solid var(--m);color:var(--m);background:transparent}
+.btn.sm{padding:9px 16px;font-size:14px;white-space:nowrap}
+.hero{position:relative;min-height:560px;display:flex;align-items:flex-end;color:#fff;background:var(--m) center/cover no-repeat}
+.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(43,12,10,.15) 0%,rgba(43,12,10,.55) 55%,rgba(43,12,10,.92) 100%)}
+.hero .wrap{position:relative;padding-top:120px;padding-bottom:64px;width:100%}
+.hero .kick{display:inline-block;background:rgba(201,161,74,.95);color:#3A1A0E;font-weight:600;font-size:13px;letter-spacing:.06em;text-transform:uppercase;padding:5px 12px;border-radius:999px;margin-bottom:16px}
+.hero h1{font-size:clamp(36px,6vw,64px);max-width:820px}
+.hero p.tag{font-size:clamp(18px,2.2vw,22px);max-width:680px;margin:14px 0 26px;color:#F5E6C8}
+.hero .acts{display:flex;gap:12px;flex-wrap:wrap}
+.phead{background:linear-gradient(120deg,var(--m) 0%,var(--m2) 100%);color:#F5E6C8;padding:56px 0 46px}
+.phead h1{color:#fff;font-size:clamp(32px,5vw,48px)}
+.phead p{margin:8px 0 0;max-width:640px}
+.crumb{font-size:14px;margin-bottom:10px}.crumb a{color:var(--g2);text-decoration:none}
+.facts{background:var(--m);color:#F5E6C8}
+.facts .wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0}
+.fact{padding:22px 18px;border-left:1px solid rgba(233,210,154,.18)}
+.fact:first-child{border-left:0}
+.fact small{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--g2)}
+.fact b{font-size:18px;color:#fff;font-weight:600}
+section{padding:80px 0}
+.eyebrow{color:var(--m2);font-weight:600;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+h2{font-size:clamp(28px,4vw,42px);color:var(--m);margin-bottom:22px}
+.shead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.shead h2{margin:0}
+.more{color:var(--m2);font-weight:600;text-decoration:none;white-space:nowrap}
+.more:hover{text-decoration:underline}
+.about{display:grid;grid-template-columns:1.25fr 1fr;gap:56px;align-items:start}
+.about p{margin:0 0 14px;color:#43372F}
+.about .ta p{font-size:16px;color:var(--mut)}
+.hl{list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
+.hl li{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+.hl li:before{content:"";flex:0 0 9px;height:9px;margin-top:9px;border-radius:50%;background:var(--g)}
+.about .pic{border-radius:22px;overflow:hidden;aspect-ratio:4/5;background:var(--s);box-shadow:0 18px 40px rgba(107,26,26,.18)}
+.about .pic img{width:100%;height:100%;object-fit:cover}
+.band{background:var(--s)}
+.msg{display:grid;grid-template-columns:220px 1fr;gap:40px;align-items:start;background:#fff;border:1px solid #EFE3D2;border-radius:24px;padding:36px}
+.msg .ph{width:220px;aspect-ratio:4/5;border-radius:18px;overflow:hidden;background:var(--s)}
+.msg .ph img{width:100%;height:100%;object-fit:cover}
+.msg .q{font-family:Fraunces,Georgia,serif;font-size:60px;line-height:.6;color:var(--g);height:30px}
+.msg p{margin:0 0 12px;color:#43372F}
+.msg .who b{display:block;color:var(--m);font-size:18px}.msg .who span{color:var(--mut);font-size:15px}
+.vm{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:22px}
+.vm div{background:#fff;border:1px solid #EFE3D2;border-radius:20px;padding:26px 28px}
+.vm h3{color:var(--m);font-size:22px;margin-bottom:8px}.vm p{margin:0;color:#43372F}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px;align-items:start}
+.card.noimg{border-top:4px solid var(--g)}
+.card{background:#fff;border-radius:18px;overflow:hidden;border:1px solid #EFE3D2;display:flex;flex-direction:column}
+.card .ph{aspect-ratio:4/3;background:#EADBC6}
+.card .ph img{width:100%;height:100%;object-fit:cover}
+.card .bd{padding:16px 18px 20px}
+.card time,.card .tag2{font-size:13px;color:var(--mut)}
+.card h3{font-size:19px;color:var(--m);margin:4px 0 8px}
+.card p{margin:0;font-size:15px;color:#4A3F37}
+.card.noimg .bd{padding-top:22px}
+.nlist{display:flex;flex-direction:column;gap:14px}
+.note{display:flex;gap:18px;background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:16px;align-items:center}
+.note .dt{flex:0 0 74px;height:74px;border-radius:14px;background:var(--m);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.note .dt b{font-size:26px;font-family:Fraunces,Georgia,serif}.note .dt span{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--g2)}
+.note .dt.up{background:var(--g);color:#3A1A0E}.note .dt.up span{color:#5A3A10}
+.note h3{font-size:19px;color:var(--m);margin:0 0 4px}.note p{margin:0;font-size:15px;color:#4A3F37}
+.note img{width:120px;height:90px;object-fit:cover;border-radius:12px;margin-left:auto;flex:0 0 120px}
+.badge{display:inline-block;background:#FBF1DC;color:#8A6410;font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;margin-left:6px;vertical-align:middle}
+.tops{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.top{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:18px 20px}
+.top h3{font-size:18px;color:var(--m);margin-bottom:10px}
+.top li{list-style:none;padding:6px 0;border-top:1px dashed #EADBC6;display:flex;gap:10px}
+.top li:first-child{border-top:0}.top ul{margin:0;padding:0}
+.top li span{flex:0 0 76px;font-weight:600;color:var(--m2);font-size:15px}
+.grid{columns:3 260px;column-gap:14px}
+.grid a{display:block;margin:0 0 14px;border-radius:14px;overflow:hidden;break-inside:avoid;background:#EADBC6}
+.grid img{width:100%;transition:transform .35s}.grid a:hover img{transform:scale(1.03)}
+.cta{background:linear-gradient(120deg,var(--m) 0%,var(--m2) 100%);color:#F5E6C8;border-radius:26px;padding:48px;display:flex;gap:28px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.cta h2{color:#fff;margin:0 0 8px}.cta p{margin:0;max-width:560px}
+.contact{display:grid;grid-template-columns:1fr 1.2fr;gap:40px}
+.ci{display:flex;gap:14px;padding:16px 0;border-bottom:1px solid #EADBC6}
+.ci .ic{flex:0 0 42px;height:42px;border-radius:12px;background:var(--s);display:flex;align-items:center;justify-content:center;font-size:19px}
+.ci small{display:block;color:var(--mut);font-size:13px}
+.ci a,.ci span{font-weight:600;text-decoration:none}
+.map{border-radius:20px;overflow:hidden;min-height:340px;background:var(--s);border:1px solid #EADBC6}
+.map iframe{width:100%;height:100%;min-height:340px;border:0}
+.empty{color:var(--mut);background:#fff;border:1px dashed #EADBC6;border-radius:18px;padding:28px;text-align:center}
+footer{background:#2B110E;color:#C9B49A;padding:28px 0;font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;flex-wrap:wrap}
+.float{position:fixed;right:16px;bottom:16px;z-index:30;display:flex;flex-direction:column;gap:10px}
+.float a{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.25);text-decoration:none;font-size:24px}
+.float .w{background:#25D366;color:#fff}.float .c{background:var(--g);color:#3A1A0E}
+.menu-btn{display:none;margin-left:auto;background:none;border:1px solid #EADBC6;border-radius:10px;padding:7px 11px;font-size:20px;color:var(--m);cursor:pointer}
+@media(max-width:900px){
+  .menu-btn{display:block}
+  nav.top{display:none;position:absolute;top:68px;left:0;right:0;background:var(--s2);flex-direction:column;align-items:stretch;gap:0;padding:8px 20px 16px;border-bottom:1px solid #EADBC6;box-shadow:0 10px 20px rgba(0,0,0,.08)}
+  nav.top.open{display:flex}
+  nav.top a{padding:11px 0;border-bottom:1px solid #F0E4D3;font-size:16px}
+  nav.top a.btn{margin-top:10px;justify-content:center;border:0}
+  .about,.contact{grid-template-columns:1fr;gap:30px}.hl{grid-template-columns:1fr}
+  .hero{min-height:480px}section{padding:56px 0}.cta{padding:32px 24px}
+  .facts .wrap{grid-template-columns:1fr 1fr}.fact{padding:16px 10px;border-left:0}.fact b{font-size:16px}
+  .brand b{font-size:17px}.about .pic{aspect-ratio:4/3}
+  .msg{grid-template-columns:1fr;padding:24px;gap:20px}.msg .ph{width:150px}
+  .vm{grid-template-columns:1fr}
+  .note{flex-wrap:wrap}.note img{width:100%;height:auto;aspect-ratio:16/9;flex-basis:100%;margin-left:0}
+}`;
+
+// ── Pieces shared by every page ──
+function common(o) {
+  const { site, school, sid, erp } = o;
+  const name = school.name || 'Our School';
+  const phone = str(site.phone || school.phone, 20);
+  const address = str(site.address, 300);
+  const mapQ = encodeURIComponent(name + ', ' + (address || school.city || ''));
+  return {
+    name, phone, address, mapQ,
+    wa: waNumber(site.whatsapp || site.phone || school.phone),
+    enquire: erp + '/enquiry.html?s=' + encodeURIComponent(sid) + '&src=website',
+    parent: erp + '/parent/index.html?school=' + encodeURIComponent(sid),
+    mapLink: /^https:\/\/[^\s"'<>]+$/.test(site.map_url || '') ? site.map_url : 'https://www.google.com/maps/search/?api=1&query=' + mapQ
+  };
+}
+function yearsLine(est) {
+  const y = parseInt(String(est || '').match(/\d{4}/) || '', 10);
+  const now = new Date().getFullYear();
+  if (!y || y < 1800 || y > now) return est ? str(est, 20) : '';
+  const n = now - y;
+  return n >= 1 ? n + '+ years · since ' + y : 'Since ' + y;
+}
+
+function layout(o, page, title, desc, body) {
+  const { site, logo, preview, link, canonical, hero } = o;
+  const c = common(o);
+  const nav = [['home', 'Home'], site.about_en && ['about', 'About'], o.facilities.length && ['facilities', 'Facilities'],
+    o.showNotices && ['notices', 'Notices'], o.showAchievements && ['achievements', 'Achievements'], ['contact', 'Contact']].filter(Boolean);
+  const navLink = k => k === 'about' || k === 'contact' ? link('home') + '#' + k : link(k);
+  const ld = { '@context': 'https://schema.org', '@type': 'School', name: c.name, url: canonical(''), description: desc,
+    telephone: c.phone || undefined, image: hero || logo || undefined, logo: logo || undefined,
+    address: c.address ? { '@type': 'PostalAddress', streetAddress: c.address, addressCountry: 'IN' } : undefined };
+  return `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+${preview ? '<meta name="robots" content="noindex">' : ''}
+<link rel="canonical" href="${esc(canonical(page === 'home' ? '' : page))}">
+<meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
+${hero ? '<meta property="og:image" content="' + esc(hero) + '">' : ''}<meta property="og:url" content="${esc(canonical(page === 'home' ? '' : page))}">
+${logo ? '<link rel="icon" href="' + esc(logo) + '">' : ''}
+<meta name="theme-color" content="#6B1A1A">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Mukta:wght@400;500;600&family=Noto+Sans+Tamil:wght@400;500&display=swap" rel="stylesheet">
+${page === 'home' ? '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, '\\u003c') + '</script>' : ''}
+<style>${CSS}</style></head><body>
+${preview ? '<div class="pv">👀 Preview — this website is not published yet. Only people with this link can see it.</div>' : ''}
+<header><div class="wrap">
+  <a class="brand" href="${esc(link('home'))}">${logo ? '<img src="' + esc(logo) + '" alt="">' : ''}<b>${esc(c.name)}</b></a>
+  <button class="menu-btn" aria-label="Menu" onclick="document.querySelector('nav.top').classList.toggle('open')">☰</button>
+  <nav class="top" onclick="if(event.target.tagName==='A')this.classList.remove('open')">${nav.map(n => '<a href="' + esc(navLink(n[0])) + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[1] + '</a>').join('')}
+    ${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}
+    <a class="btn gold sm" href="${esc(c.enquire)}">Enquire</a></nav>
+</div></header>
+${body}
+<footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(c.name)}</span>
+  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
+  <span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
+<div class="float">${c.wa ? '<a class="w" href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${c.phone ? '<a class="c" href="tel:' + esc(digits(c.phone)) + '" aria-label="Call">📞</a>' : ''}</div>
+</body></html>`;
+}
+
+// ── Section pieces ──
+function noticeItem(n, today) {
+  const d = n.date ? new Date(n.date + 'T00:00:00+05:30') : null;
+  const day = d ? d.toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'Asia/Kolkata' }) : '';
+  const mon = d ? d.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' }) : '';
+  const up = n.date && n.date >= today;
+  return '<article class="note"><div class="dt' + (up ? ' up' : '') + '"><b>' + esc(day) + '</b><span>' + esc(mon) + '</span></div>'
+    + '<div><h3>' + esc(n.title || 'Notice') + (up ? '<span class="badge">Coming up</span>' : '') + '</h3>'
+    + '<p>' + esc(shortText(n.text, 220)) + '</p></div>'
+    + (n.photo ? '<img src="' + esc(n.photo) + '" alt="" loading="lazy">' : '') + '</article>';
+}
+function topperBox(cl) {
+  return '<div class="top"><h3>' + esc(/^class\b/i.test(cl.class) || /kg/i.test(cl.class) ? cl.class : 'Class ' + cl.class) + '</h3><ul>'
+    + cl.toppers.map(t => '<li><span>' + (RANK[t.rank] || t.rank) + '</span>' + esc(t.name) + '</li>').join('') + '</ul></div>';
+}
+function achCard(a) {
+  return '<article class="card' + (a.photo ? '' : ' noimg') + '">' + (a.photo ? '<div class="ph"><img src="' + esc(a.photo) + '" alt="" loading="lazy"></div>' : '')
+    + '<div class="bd">' + (a.date ? '<time>' + esc(niceDate(a.date)) + '</time>' : '') + '<h3>' + esc(a.title) + '</h3>' + (a.text ? '<p>' + esc(a.text) + '</p>' : '') + '</div></article>';
+}
+function facCard(f) {
+  return '<article class="card' + (f.photo ? '' : ' noimg') + '">' + (f.photo ? '<div class="ph"><img src="' + esc(f.photo) + '" alt="' + esc(f.title) + '" loading="lazy"></div>' : '')
+    + '<div class="bd"><h3>' + esc(f.title) + '</h3>' + (f.text ? '<p>' + esc(f.text) + '</p>' : '') + '</div></article>';
+}
+function ctaBlock(c, top) {
+  return '<section style="padding-top:' + (top ? '80px' : '0') + '"><div class="wrap"><div class="cta"><div><h2>Admissions are open</h2>'
+    + '<p>Tell us a little about your child and we will call you back to arrange a school visit.</p></div>'
+    + '<a class="btn gold" href="' + esc(c.enquire) + '">✍️ Enquire for admission</a></div></div></section>';
+}
+function pageHead(o, title, sub) {
+  return '<div class="phead"><div class="wrap"><div class="crumb"><a href="' + esc(o.link('home')) + '">Home</a> › ' + esc(title) + '</div>'
+    + '<h1>' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div></div>';
+}
+
+// ════════ Home ════════
+function home(o) {
+  const { site, school, posts, photos, hero, link, notices, toppers, today } = o;
+  const c = common(o);
+  const facts = [site.board && ['📘', 'Curriculum', site.board], (site.classes || school.classes) && ['🎒', 'Classes', site.classes || school.classes],
+    site.established && ['🏫', 'Years of service', yearsLine(site.established)], site.timings && ['🕘', 'School timings', site.timings]].filter(f => f && f[2]);
+  const hl = (Array.isArray(site.highlights) ? site.highlights : []).map(h => str(h, 80)).filter(Boolean).slice(0, 8);
+  const up = notices.filter(n => n.date && n.date >= today).sort((a, b) => a.date < b.date ? -1 : 1);
+  const homeNotices = up.concat(notices.filter(n => !(n.date && n.date >= today))).slice(0, 3);
+  const firstTops = (toppers && toppers.classes || []).map(cl => ({ class: cl.class, toppers: cl.toppers.filter(t => t.rank === 1) })).filter(cl => cl.toppers.length).slice(0, 6);
+  const ach = o.achievements.slice(0, 3);
+  const hasMsg = site.principal_msg || site.vision || site.mission;
+  const desc = shortText(site.tagline ? site.tagline + '. ' + (site.about_en || '') : (site.about_en || c.name), 158);
+
+  const body = `
+<div class="hero"${hero ? ' style="background-image:url(\'' + esc(hero) + '\')"' : ''}><div class="wrap">
+  <span class="kick">Admissions open</span>
+  <h1>${esc(c.name)}</h1>
+  <p class="tag">${esc(site.tagline || [site.board, school.city].filter(Boolean).join(' · '))}</p>
+  <div class="acts"><a class="btn gold" href="${esc(c.enquire)}">✍️ Enquire for admission</a>${c.phone ? '<a class="btn line" href="tel:' + esc(digits(c.phone)) + '">📞 Call ' + esc(c.phone) + '</a>' : ''}</div>
+</div></div>
+${facts.length ? '<div class="facts"><div class="wrap">' + facts.map(f => '<div class="fact"><small>' + f[0] + ' ' + esc(f[1]) + '</small><b>' + esc(f[2]) + '</b></div>').join('') + '</div></div>' : ''}
+
+${site.about_en ? `<section id="about"><div class="wrap about">
+  <div><div class="eyebrow">About us</div><h2>Welcome to ${esc(c.name)}</h2>${para(site.about_en)}
+    ${site.about_ta ? '<div class="ta">' + para(site.about_ta) + '</div>' : ''}
+    ${hl.length ? '<ul class="hl">' + hl.map(h => '<li>' + esc(h) + '</li>').join('') + '</ul>' : ''}</div>
+  ${photos[1] || hero ? '<div class="pic"><img src="' + esc(photos[1] || hero) + '" alt="' + esc(c.name) + '" loading="lazy"></div>' : ''}
+</div></section>` : ''}
+
+${hasMsg ? `<section class="band"><div class="wrap">
+  ${site.principal_msg ? `<div class="eyebrow">A message to parents</div><h2>From the ${esc(site.principal_role || 'Principal')}</h2>
+  <div class="msg">${site.principal_photo ? '<div class="ph"><img src="' + esc(site.principal_photo) + '" alt="' + esc(site.principal_name || '') + '" loading="lazy"></div>' : ''}
+    <div${site.principal_photo ? '' : ' style="grid-column:1/-1"'}><div class="q">“</div>${para(site.principal_msg)}
+      ${site.principal_name ? '<div class="who"><b>' + esc(site.principal_name) + '</b><span>' + esc(site.principal_role || 'Principal') + ', ' + esc(c.name) + '</span></div>' : ''}</div></div>` : ''}
+  ${site.vision || site.mission ? '<div class="vm"' + (site.principal_msg ? '' : ' style="margin-top:0"') + '>' + (site.vision ? '<div><h3>Our Vision</h3>' + para(site.vision) + '</div>' : '') + (site.mission ? '<div><h3>Our Mission</h3>' + para(site.mission) + '</div>' : '') + '</div>' : ''}
+</div></section>` : ''}
+
+${o.facilities.length ? `<section id="facilities"><div class="wrap">
+  <div class="shead"><div><div class="eyebrow">Our campus</div><h2>Facilities</h2></div>${o.facilities.length > 3 ? '<a class="more" href="' + esc(link('facilities')) + '">See all facilities →</a>' : ''}</div>
+  <div class="cards">${o.facilities.slice(0, 3).map(facCard).join('')}</div>
+</div></section>` : ''}
+
+${o.showNotices && homeNotices.length ? `<section class="band" id="notices"><div class="wrap">
+  <div class="shead"><div><div class="eyebrow">For parents</div><h2>Notices</h2></div><a class="more" href="${esc(link('notices'))}">All notices →</a></div>
+  <div class="nlist">${homeNotices.map(n => noticeItem(n, today)).join('')}</div>
+</div></section>` : ''}
+
+${o.showAchievements && (firstTops.length || ach.length) ? `<section id="achievements"><div class="wrap">
+  <div class="shead"><div><div class="eyebrow">Proud moments</div><h2>Achievements</h2></div><a class="more" href="${esc(link('achievements'))}">See all achievements →</a></div>
+  ${firstTops.length ? '<h3 style="color:var(--m2);font-size:20px;margin-bottom:14px">Class toppers — ' + esc(toppers.exam) + '</h3><div class="tops">' + firstTops.map(topperBox).join('') + '</div>' : ''}
+  ${ach.length ? '<div class="cards" style="margin-top:' + (firstTops.length ? '26px' : '0') + '">' + ach.map(achCard).join('') + '</div>' : ''}
+</div></section>` : ''}
+
+${photos.length > 1 ? `<section id="photos" class="band"><div class="wrap"><div class="eyebrow">Life at school</div><h2>Our school in pictures</h2>
+  <div class="grid">${photos.slice(photos.length > 3 ? 1 : 0).map(u => '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="' + esc(c.name) + ' photo" loading="lazy"></a>').join('')}</div>
+</div></section>` : ''}
+
+${site.show_posts !== false && posts.length ? `<section id="news"><div class="wrap"><div class="eyebrow">What's happening</div><h2>Latest from school</h2>
+  <div class="cards">${posts.slice(0, 6).map(p => '<article class="card"><div class="ph"><img src="' + esc(p.photos[0]) + '" alt="' + esc(p.title || c.name) + '" loading="lazy"></div><div class="bd"><time>' + esc(niceDate(p.posted_at)) + '</time><h3>' + esc(p.title || 'School news') + '</h3><p>' + esc(shortText(p.caption_en, 160)) + '</p></div></article>').join('')}</div>
+</div></section>` : ''}
+
+${ctaBlock(c, !(site.show_posts !== false && posts.length))}
+
+<section id="contact" class="band"><div class="wrap contact">
+  <div><div class="eyebrow">Visit us</div><h2>Contact</h2>
+    ${c.address ? '<div class="ci"><div class="ic">📍</div><div><small>Address</small><span>' + esc(c.address) + '</span><br><a href="' + esc(c.mapLink) + '" target="_blank" rel="noopener" style="font-weight:500;color:var(--m2)">Get directions →</a></div></div>' : ''}
+    ${c.phone ? '<div class="ci"><div class="ic">📞</div><div><small>Phone</small><a href="tel:' + esc(digits(c.phone)) + '">' + esc(c.phone) + '</a></div></div>' : ''}
+    ${c.wa ? '<div class="ci"><div class="ic">💬</div><div><small>WhatsApp</small><a href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener">Chat with the school office</a></div></div>' : ''}
+    ${site.email ? '<div class="ci"><div class="ic">✉️</div><div><small>Email</small><a href="mailto:' + esc(site.email) + '">' + esc(site.email) + '</a></div></div>' : ''}
+    ${site.timings ? '<div class="ci"><div class="ic">🕘</div><div><small>School timings</small><span>' + esc(site.timings) + '</span></div></div>' : ''}
+    ${o.showParent ? '<div class="ci"><div class="ic">👨‍👩‍👧</div><div><small>Parents of our students</small><a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login — homework, notices, fees →</a></div></div>' : ''}
+  </div>
+  <div class="map"><iframe loading="lazy" title="Map" src="https://maps.google.com/maps?q=${c.mapQ}&z=15&output=embed"></iframe></div>
+</div></section>`;
+  return layout(o, 'home', c.name + (site.tagline ? ' — ' + shortText(site.tagline, 60) : ''), desc, body);
+}
+
+// ════════ Facilities / Notices / Achievements ════════
+function facilitiesPage(o) {
+  const c = common(o);
+  const body = pageHead(o, 'Facilities', 'A look at our campus and what we offer every child.')
+    + '<section><div class="wrap">' + (o.facilities.length ? '<div class="cards">' + o.facilities.map(facCard).join('') + '</div>' : '<div class="empty">Coming soon.</div>') + '</div></section>'
+    + ctaBlock(c, false);
+  return layout(o, 'facilities', 'Facilities — ' + c.name, 'Facilities at ' + c.name + ': ' + o.facilities.map(f => f.title).slice(0, 8).join(', '), body);
+}
+function noticesPage(o) {
+  const c = common(o);
+  const up = o.notices.filter(n => n.date && n.date >= o.today).sort((a, b) => a.date < b.date ? -1 : 1);
+  const past = o.notices.filter(n => !(n.date && n.date >= o.today));
+  const body = pageHead(o, 'Notices', 'Holidays, meetings, exams and events — the latest from school.')
+    + '<section><div class="wrap">'
+    + (up.length ? '<h2 style="font-size:28px">Coming up</h2><div class="nlist" style="margin-bottom:40px">' + up.map(n => noticeItem(n, o.today)).join('') + '</div>' : '')
+    + (past.length ? '<h2 style="font-size:28px">Earlier notices</h2><div class="nlist">' + past.map(n => noticeItem(n, o.today)).join('') + '</div>' : '')
+    + (!up.length && !past.length ? '<div class="empty">No notices right now.</div>' : '')
+    + '</div></section>';
+  return layout(o, 'notices', 'Notices — ' + c.name, 'Latest notices from ' + c.name + ' for parents.', body);
+}
+function achievementsPage(o) {
+  const c = common(o);
+  const t = o.toppers;
+  const body = pageHead(o, 'Achievements', 'Celebrating our children’s hard work.')
+    + '<section><div class="wrap">'
+    + (t && t.classes.length ? '<h2 style="font-size:28px">Class toppers — ' + esc(t.exam) + '</h2><div class="tops" style="margin-bottom:44px">' + t.classes.map(topperBox).join('') + '</div>' : '')
+    + (o.achievements.length ? '<h2 style="font-size:28px">Proud moments</h2><div class="cards">' + o.achievements.map(achCard).join('') + '</div>' : '')
+    + (!(t && t.classes.length) && !o.achievements.length ? '<div class="empty">Coming soon.</div>' : '')
+    + '</div></section>';
+  return layout(o, 'achievements', 'Achievements — ' + c.name, 'Achievements and class toppers of ' + c.name + '.', body);
+}
+
+function render(o) {
+  if (o.page === 'facilities') return facilitiesPage(o);
+  if (o.page === 'notices') return noticesPage(o);
+  if (o.page === 'achievements') return achievementsPage(o);
+  return home(o);
+}
+
+module.exports = { render, PAGES, esc };

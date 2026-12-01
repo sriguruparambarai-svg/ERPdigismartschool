@@ -27,6 +27,14 @@
 .dns td,.dns th{border:1px solid var(--border);padding:7px 9px;text-align:left}
 .dns th{background:#F7EDE3;font-size:12px}
 .dns code{font-size:13px;font-weight:700;color:var(--maroon)}
+.row-ed{display:grid;grid-template-columns:110px 1fr auto;gap:12px;align-items:start;padding:12px;border:1px solid var(--border);border-radius:12px;margin-top:10px;background:#FFFCF8}
+.row-ed .pic{width:110px;aspect-ratio:4/3;border-radius:8px;background:#EFE7DC;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:12px;color:#8A7F76;text-align:center;cursor:pointer;position:relative}
+.row-ed .pic img{width:100%;height:100%;object-fit:cover}
+.row-ed .f{display:grid;gap:6px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{border:1px dashed var(--gold);background:#FFFBF1;color:var(--maroon);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.pp{width:120px;aspect-ratio:4/5;border-radius:10px;background:#EFE7DC;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:12px;color:#8A7F76;text-align:center;cursor:pointer}
+.pp img{width:100%;height:100%;object-fit:cover}
 .savebar{position:sticky;bottom:0;background:rgba(255,255,255,.96);border-top:1px solid var(--border);padding:10px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;z-index:5}
 textarea.form-control{font-family:inherit}
 @media(max-width:760px){.w-grid{grid-template-columns:1fr}}
@@ -53,7 +61,8 @@ textarea.form-control{font-family:inherit}
 <script src="../js/config.js"></script>
 <script src="../js/sidebar.js"></script>
 <script>
-let site = null, info = null, photos = [];
+let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '';
+const FAC_IDEAS = ['Smart classrooms','Library','Science lab','Computer lab','Playground','School van','CCTV safety','RO drinking water','Activity room','Hindi from LKG'];
 function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 async function api(action, extra) {
@@ -92,18 +101,36 @@ function render() {
     + field('f-hl', 'Highlights — one per line (4 to 6)', (s.highlights || []).join('\n'), 'CBSE curriculum\nSmart classrooms\nSafe van service', 'full', 'ta')
     + '</div></div>'
 
+    + '<div class="card mb-3"><div class="card-title">👩‍🏫 Principal\'s message, Vision & Mission</div>'
+    + '<div class="help" style="margin:4px 0 6px">Shown on the home page. <b>✨ Write for me</b> above also drafts these when they are empty.</div>'
+    + '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:8px"><label class="pp" id="pp" title="Photo">' + ppInner() + '<input type="file" accept="image/*" hidden onchange="upPrincipal(this.files)"></label>'
+    + '<div style="flex:1;min-width:240px"><div class="w-grid">' + field('f-pname', 'Name', s.principal_name, 'e.g. Mrs. A. Kayalvizhi')
+    + '<div><div class="lbl">Title</div><select id="f-prole" class="form-control">' + ['Principal','Correspondent','Chairman','Head of School','Director'].map(r => '<option' + ((s.principal_role || 'Principal') === r ? ' selected' : '') + '>' + r + '</option>').join('') + '</select></div>'
+    + field('f-pmsg', 'Message to parents', s.principal_msg, '', 'full', 'ta') + '</div></div></div>'
+    + '<div class="w-grid">' + field('f-vision', 'Our Vision', s.vision, 'One sentence', 'full', 'ta') + field('f-mission', 'Our Mission', s.mission, 'One or two sentences', 'full', 'ta') + '</div></div>'
+
+    + '<div class="card mb-3"><div class="card-title">🏫 Facilities</div>'
+    + '<div class="help" style="margin:4px 0">A photo + one line for each. The first 3 show on the home page; all show on the Facilities page. Tap a photo box to add a picture.</div>'
+    + '<div id="facs"></div><div class="chips">' + FAC_IDEAS.map(t => '<button type="button" onclick="addFac(\'' + t + '\')">+ ' + t + '</button>').join('') + '<button type="button" onclick="addFac(\'\')">+ Other</button></div></div>'
+
+    + '<div class="card mb-3"><div class="card-title">📢 Notices & 🏆 Achievements</div>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:500"><input type="checkbox" id="f-notices"' + (s.show_notices !== false ? ' checked' : '') + '> Show notices — taken automatically from <b>School Posters → Notices</b> (holiday, PTM, exam, sports day…)</label>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:500"><input type="checkbox" id="f-toppers"' + (s.show_toppers !== false ? ' checked' : '') + '> Show class toppers — automatically from the latest exam <b>published to parents</b>: name, class and rank only (no marks). Children whose parents said "no photos" are left out.</label>'
+    + '<div class="lbl" style="margin-top:14px">Other achievements (competitions, sports, awards…)</div><div id="achs"></div>'
+    + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="addAch()">+ Add an achievement</button></div>'
+
     + '<div class="card mb-3"><div class="card-title">📍 Contact</div><div class="w-grid">'
     + field('f-phone', 'Phone', s.phone, '') + field('f-wa', 'WhatsApp number', s.whatsapp, 'office WhatsApp, 10 digits')
     + field('f-addr', 'Address', s.address, 'Door no, street, village, town, PIN', 'full') + field('f-time', 'School timings', s.timings, 'e.g. Mon–Sat, 8:30 AM – 3:30 PM')
     + field('f-email', 'Email (optional)', s.email, '') + field('f-map', 'Google Maps link (optional)', s.map_url, 'Maps → your school → Share → Copy link', 'full')
-    + '</div></div>'
+    + '</div><label class="tick" style="display:block;margin-top:10px;font-weight:500"><input type="checkbox" id="f-parent"' + (s.show_parent !== false ? ' checked' : '') + '> Show a <b>Parent login</b> button (opens the parent app — homework, notices, fees)</label></div>'
 
     + '<div class="card mb-3"><div class="card-title">📸 Photos</div>'
     + '<div class="help" style="margin:4px 0">The <b>first photo is the big cover</b> on top. Choose 6–12 good photos: the building, classrooms, events. No close-up photos of children whose parents said "no photos".</div>'
     + '<div class="ph-row" id="chosen"></div>'
     + '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><label class="btn btn-secondary btn-sm" style="cursor:pointer">⬆ Upload photos<input type="file" accept="image/*" multiple hidden onchange="upload(this.files)"></label></div>'
     + (info.photo_choices.length ? '<div class="lbl" style="margin-top:14px">Or tap a photo from your Facebook / Instagram posts to add it</div><div class="ph-row" id="choices"></div>' : '')
-    + '<label class="tick" style="margin-top:14px;font-weight:500"><input type="checkbox" id="f-posts"' + (s.show_posts !== false ? ' checked' : '') + '> Show the latest Facebook / Instagram posts on the website (birthdays are never shown)</label>'
+    + '<label class="tick" style="display:block;margin-top:14px;font-weight:500"><input type="checkbox" id="f-posts"' + (s.show_posts !== false ? ' checked' : '') + '> Show the latest Facebook / Instagram posts on the website (birthdays are never shown)</label>'
     + '</div>'
 
     + '<div class="card mb-3"><div class="card-title">🔗 Web address</div>'
@@ -118,7 +145,7 @@ function render() {
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
     + '<span class="help" id="saved-note"></span></div>';
-  renderPhotos();
+  renderPhotos(); renderFacs(); renderAchs();
 }
 function renderPhotos() {
   const c = document.getElementById('chosen');
@@ -128,6 +155,39 @@ function renderPhotos() {
     : '<div class="help">No photos chosen yet.</div>';
   const ch = document.getElementById('choices');
   if (ch) ch.innerHTML = info.photo_choices.map((p, i) => '<div class="ph pick' + (p.used ? ' used' : '') + '" onclick="pick(' + i + ')" title="' + esc(p.title) + '"><img src="' + esc(p.url) + '" loading="lazy"></div>').join('');
+}
+function ppInner() { return pPhoto ? '<img src="' + esc(pPhoto) + '">' : '📷<br>Add photo'; }
+async function upPrincipal(files) {
+  if (!files || !files[0]) return;
+  try { showLoading('Uploading photo…'); pPhoto = (await api('photo_upload', { data_url: await shrink(files[0]) })).url; hideLoading();
+    document.getElementById('pp').firstChild.remove(); document.getElementById('pp').insertAdjacentHTML('afterbegin', ppInner()); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function grab(kind) {                     // keep what was typed before re-drawing
+  const list = kind === 'fac' ? facs : achs;
+  document.querySelectorAll('[data-' + kind + ']').forEach(el => { const i = +el.dataset[kind]; if (list[i]) list[i][el.dataset.k] = el.value; });
+}
+function rowHtml(kind, x, i, withDate) {
+  return '<div class="row-ed"><label class="pic">' + (x.photo ? '<img src="' + esc(x.photo) + '">' : '📷<br>Add photo')
+    + '<input type="file" accept="image/*" hidden onchange="upRow(\'' + kind + '\',' + i + ',this.files)"></label>'
+    + '<div class="f"><input class="form-control" data-' + kind + '="' + i + '" data-k="title" value="' + esc(x.title) + '" placeholder="' + (kind === 'fac' ? 'e.g. Smart classrooms' : 'e.g. 1st prize – District drawing competition') + '">'
+    + (withDate ? '<input type="date" class="form-control" data-' + kind + '="' + i + '" data-k="date" value="' + esc(x.date || '') + '" style="max-width:190px">' : '')
+    + '<input class="form-control" data-' + kind + '="' + i + '" data-k="text" value="' + esc(x.text) + '" placeholder="One line (optional)"></div>'
+    + '<div style="display:flex;flex-direction:column;gap:4px">' + (i ? '<button class="btn btn-secondary btn-sm" title="Move up" onclick="moveRow(\'' + kind + '\',' + i + ')">↑</button>' : '')
+    + '<button class="btn btn-secondary btn-sm" title="Remove" onclick="dropRow(\'' + kind + '\',' + i + ')">✕</button></div></div>';
+}
+function renderFacs() { const b = document.getElementById('facs'); if (b) b.innerHTML = facs.map((x, i) => rowHtml('fac', x, i, false)).join('') || '<div class="help">No facilities yet — tap a suggestion below.</div>'; }
+function renderAchs() { const b = document.getElementById('achs'); if (b) b.innerHTML = achs.map((x, i) => rowHtml('ach', x, i, true)).join('') || '<div class="help">None yet.</div>'; }
+function addFac(t) { grab('fac'); if (facs.length >= 12) return showToast('Up to 12 facilities.', 'error'); facs.push({ title: t, text: '', photo: '' }); renderFacs(); }
+function addAch() { grab('ach'); if (achs.length >= 30) return showToast('Up to 30 achievements.', 'error'); achs.unshift({ title: '', text: '', date: new Date().toISOString().slice(0, 10), photo: '' }); renderAchs(); }
+function dropRow(kind, i) { grab(kind); (kind === 'fac' ? facs : achs).splice(i, 1); kind === 'fac' ? renderFacs() : renderAchs(); }
+function moveRow(kind, i) { grab(kind); const l = kind === 'fac' ? facs : achs; const x = l.splice(i, 1)[0]; l.splice(i - 1, 0, x); kind === 'fac' ? renderFacs() : renderAchs(); }
+async function upRow(kind, i, files) {
+  if (!files || !files[0]) return;
+  grab(kind);
+  try { showLoading('Uploading photo…'); const u = (await api('photo_upload', { data_url: await shrink(files[0]) })).url; hideLoading();
+    (kind === 'fac' ? facs : achs)[i].photo = u; kind === 'fac' ? renderFacs() : renderAchs(); }
+  catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
 }
 function movePhoto(i) { const u = photos.splice(i, 1)[0]; photos.unshift(u); renderPhotos(); }
 function dropPhoto(i) { photos.splice(i, 1); renderPhotos(); }
@@ -168,13 +228,17 @@ async function aiWrite() {
     hideLoading();
     document.getElementById('f-tag').value = d.tagline; document.getElementById('f-en').value = d.about_en;
     document.getElementById('f-ta').value = d.about_ta; document.getElementById('f-hl').value = (d.highlights || []).join('\n');
+    [['f-vision', d.vision], ['f-mission', d.mission], ['f-pmsg', d.principal_msg]].forEach(([id, t]) => { const el = document.getElementById(id); if (el && !el.value.trim() && t) el.value = t; });
     showToast('Written — read it, change anything, then press Save.', 'success');
   } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
 }
 function formData() {
   return { board: v('f-board'), classes: v('f-classes'), established: v('f-est'), tagline: v('f-tag'), about_en: v('f-en'), about_ta: v('f-ta'),
     highlights: v('f-hl').split('\n').map(x => x.trim()).filter(Boolean), phone: v('f-phone'), whatsapp: v('f-wa'), address: v('f-addr'),
-    timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain') };
+    timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain'),
+    principal_name: v('f-pname'), principal_role: v('f-prole'), principal_msg: v('f-pmsg'), principal_photo: pPhoto, vision: v('f-vision'), mission: v('f-mission'),
+    facilities: (grab('fac'), facs.filter(x => (x.title || '').trim())), achievements: (grab('ach'), achs.filter(x => (x.title || '').trim())),
+    show_notices: document.getElementById('f-notices').checked, show_toppers: document.getElementById('f-toppers').checked, show_parent: document.getElementById('f-parent').checked };
 }
 async function save(extra) {
   try {
@@ -198,6 +262,9 @@ function publish(on) {
   try {
     info = await api('get');
     site = info.site; photos = (site.photos || []).slice();
+    facs = (Array.isArray(site.facilities) ? site.facilities : []).map(x => Object.assign({}, x));
+    achs = (Array.isArray(site.achievements) ? site.achievements : []).map(x => Object.assign({}, x));
+    pPhoto = site.principal_photo || '';
     render();
   } catch (e) {
     document.getElementById('w-body').innerHTML = '<div class="card"><div class="help" style="color:#A32D2D">' + esc(e.message) + '</div></div>';
