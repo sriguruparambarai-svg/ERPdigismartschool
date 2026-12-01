@@ -134,6 +134,16 @@ async function findSchool(code) {
   return rows[0] || null;
 }
 
+// Dec 2026 (DigiSmart Grow): after the form, offer the parent a school visit — when the school takes online bookings
+async function visitOffer(school, id) {
+  try {
+    if (!id || school.has_social !== true) return {};
+    const g = ((await sb('GET', 'grow_settings?school_id=eq.' + encodeURIComponent(school.school_id) + '&select=visit&limit=1')) || [])[0];
+    if (!g || !g.visit || g.visit.on !== true) return {};
+    return { visit_link: require('./_followup').visitLink(school.school_id, id) };
+  } catch (e) { return {}; }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   if (!getServiceKey()) return res.status(500).json({ ok: false, error: 'Server key not configured.' });
@@ -182,7 +192,7 @@ module.exports = async (req, res) => {
       // Same parent pressing Send twice → keep only the first
       const again = (await sb('GET', TABLE + '?' + mine + '&mobile=eq.' + e.mobile
         + '&created_at=gte.' + enc(dayAgo) + '&select=id&limit=1')) || [];
-      if (again.length) return res.status(200).json({ ok: true });
+      if (again.length) return res.status(200).json(Object.assign({ ok: true }, await visitOffer(school, again[0].id)));
 
       // Daily safety cap on form enquiries for one school
       const today = todayIST();
@@ -193,11 +203,11 @@ module.exports = async (req, res) => {
       }
 
       const src = SOURCES.indexOf(String(body.src || '')) !== -1 ? String(body.src) : 'website';
-      await sb('POST', TABLE, Object.assign({}, e, {
+      const made = await sb('POST', TABLE, Object.assign({}, e, {
         school_id: sid, source: src, stage: 'new', next_call: today, created_by: 'Parent form',
         history: [{ at: new Date().toISOString(), by: 'Parent form', stage: 'new', note: 'Enquiry form filled' }]
       }));
-      return res.status(200).json({ ok: true });
+      return res.status(200).json(Object.assign({ ok: true }, await visitOffer(school, ((made || [])[0] || {}).id)));
     }
 
     // ════════ STAFF: everything below needs a login ════════

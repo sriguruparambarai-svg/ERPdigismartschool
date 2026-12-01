@@ -260,11 +260,14 @@ module.exports = async (req, res) => {
       const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
       const base = site.domain && cleanDomain(host) === site.domain ? '/' : '/school/' + enc(site.slug || sid) + '/';
       const pq = preview ? '?preview=' + previewKey(sid) : '';
+      let visitOn = false;
+      try { const g = ((await sb('GET', 'grow_settings?school_id=eq.' + enc(sid) + '&select=visit&limit=1')) || [])[0]; visitOn = !!(g && g.visit && g.visit.on === true); } catch (e) {}
       const html = R.render({ site: Object.assign({}, site, { principal_photo: okUrl(site.principal_photo, sitePhotoBase(sid)) ? site.principal_photo : '' }),
         school, logo, posts, notices, toppers, facilities, achievements, photos, sid, preview, page, erp: ERP,
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
+        visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
         canonical: pg => siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '') });

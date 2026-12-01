@@ -85,6 +85,7 @@ textarea{resize:vertical;min-height:70px}
         <h2 data-t="thanks"></h2>
         <p data-t="thanksSub"></p>
       </div>
+      <a class="btn hidden" id="visit-btn" href="#" style="margin-bottom:10px"><span data-t="bookVisit"></span></a>
       <a class="btn btn-out hidden" id="call-btn" href="#"><span data-t="callSchool"></span></a>
     </div>
 
@@ -119,6 +120,7 @@ const TEXT = {
     thanks: 'Thank you!',
     thanksSub: 'We have received your enquiry. Our school office will call you soon.',
     callSchool: '📞 Call the school now',
+    bookVisit: '🏫 Book a school visit',
     badLink: 'This enquiry link is not complete. Please ask the school for the correct link.',
     needName: 'Please enter your name.',
     needMobile: 'Please enter a correct 10-digit mobile number.',
@@ -141,6 +143,7 @@ const TEXT = {
     thanks: 'நன்றி!',
     thanksSub: 'உங்கள் விசாரணை கிடைத்தது. எங்கள் பள்ளி அலுவலகம் விரைவில் உங்களை அழைக்கும்.',
     callSchool: '📞 இப்போதே பள்ளியை அழைக்க',
+    bookVisit: '🏫 பள்ளியைப் பார்வையிட நேரம் பதிவு செய்ய',
     badLink: 'இந்த இணைப்பு முழுமையாக இல்லை. சரியான இணைப்பைப் பள்ளியிடம் கேட்கவும்.',
     needName: 'உங்கள் பெயரை உள்ளிடவும்.',
     needMobile: 'சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.',
@@ -244,6 +247,10 @@ async function send() {
     if (!d.ok) throw new Error(d.error || t('netErr'));
     document.getElementById('form-box').classList.add('hidden');
     document.getElementById('done-box').classList.remove('hidden');
+    if (d.visit_link && /^https:\/\/erp\.digismartschool\.com\/visit\.html\?/.test(d.visit_link)) {
+      const v = document.getElementById('visit-btn');
+      v.href = d.visit_link + '&lang=' + lang; v.classList.remove('hidden');
+    }
     if (schoolPhone) {
       const c = document.getElementById('call-btn');
       c.href = 'tel:' + schoolPhone;

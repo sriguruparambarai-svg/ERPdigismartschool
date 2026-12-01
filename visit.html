@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title>Book a school visit</title>
+<style>
+:root{--maroon:#6B1A1A;--maroon-dark:#4A1010;--gold:#C9A84C;--sandal:#F5E6C8;--sandal-light:#FDF8F0;--border:#E8E0D5;--text:#1A1A1A;--muted:#6B6560}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sandal-light);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans Tamil",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:520px;margin:0 auto;padding:16px 16px 40px}
+.head{background:var(--maroon);color:#fff;border-radius:16px 16px 0 0;padding:20px 18px 18px;text-align:center;position:relative}
+.logo{width:72px;height:72px;border-radius:50%;background:#fff;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;overflow:hidden;border:3px solid var(--gold)}
+.logo img{width:100%;height:100%;object-fit:contain}
+.school{font-size:18px;font-weight:700;line-height:1.3}
+.tagline{font-size:13px;color:var(--sandal);margin-top:4px}
+.lang{position:absolute;top:12px;right:12px;display:flex;border:1px solid rgba(255,255,255,.35);border-radius:8px;overflow:hidden}
+.lang button{background:none;border:0;color:#fff;font-size:12px;padding:5px 9px;cursor:pointer}
+.lang button.on{background:var(--gold);color:var(--maroon-dark);font-weight:700}
+.body{background:#fff;border:1px solid var(--border);border-top:0;border-radius:0 0 16px 16px;padding:18px}
+h1{font-size:17px;margin:0 0 4px;color:var(--maroon)}
+.sub{font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.5}
+.days{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:10px}
+.day{flex:0 0 auto;border:1.5px solid var(--border);background:#fff;border-radius:12px;padding:8px 12px;text-align:center;cursor:pointer;font:inherit;font-size:13px;min-width:74px}
+.day b{display:block;font-size:18px;color:var(--maroon)}
+.day.on{border-color:var(--maroon);background:#FBF1EC}
+.times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.time{border:1.5px solid var(--border);background:#fff;border-radius:10px;padding:10px 4px;text-align:center;cursor:pointer;font:inherit;font-size:14px;font-weight:600;color:var(--text)}
+.time.on{border-color:var(--maroon);background:var(--maroon);color:#fff}
+.time:disabled{opacity:.35;cursor:default;text-decoration:line-through}
+label{display:block;font-size:13px;font-weight:600;margin:12px 0 5px}
+.req{color:#A32D2D}
+input,select{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--text)}
+input:focus,select:focus{outline:2px solid var(--gold);border-color:var(--gold)}
+.trap{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.btn{display:block;width:100%;margin-top:18px;padding:14px;border:0;border-radius:12px;background:var(--gold);color:var(--maroon-dark);font-size:16px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none}
+.btn:disabled{opacity:.5}
+.btn-out{background:#fff;border:1.5px solid var(--maroon);color:var(--maroon)}
+.err{background:#FCEBEB;color:#A32D2D;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:14px;display:none}
+.info{background:#FBF6EE;border-radius:10px;padding:10px 12px;font-size:13px;margin-bottom:12px;line-height:1.5}
+.done{text-align:center;padding:12px 4px}
+.done .tick{width:64px;height:64px;border-radius:50%;background:#E8F5EB;color:#2D7A3A;font-size:34px;line-height:64px;margin:0 auto 12px}
+.done h2{font-size:18px;color:#2D7A3A;margin:0 0 6px}
+.done p{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 4px}
+.done .when{font-size:17px;font-weight:700;color:var(--maroon);margin:10px 0}
+.hidden{display:none}
+.foot{text-align:center;font-size:11px;color:#9B928A;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="lang"><button id="l-en" class="on" onclick="setLang('en')">English</button><button id="l-ta" onclick="setLang('ta')">தமிழ்</button></div>
+    <div class="logo" id="logo"><span>🏫</span></div>
+    <div class="school" id="school-name">&nbsp;</div>
+    <div class="tagline" data-t="tag"></div>
+  </div>
+  <div class="body">
+    <div id="pick-box" class="hidden">
+      <h1 data-t="title"></h1>
+      <p class="sub" data-t="sub"></p>
+      <div class="info hidden" id="me"></div>
+      <div class="days" id="days"></div>
+      <div class="times" id="times"></div>
+      <div id="who" class="hidden">
+        <label for="parent"><span data-t="parent"></span> <span class="req">*</span></label>
+        <input id="parent" autocomplete="name" maxlength="120">
+        <label for="mobile"><span data-t="mobile"></span> <span class="req">*</span></label>
+        <input id="mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="98765 43210">
+        <label for="child" data-t="child"></label>
+        <input id="child" maxlength="120">
+        <label for="cls" data-t="cls"></label>
+        <select id="cls"></select>
+      </div>
+      <div class="trap" aria-hidden="true"><input id="website" tabindex="-1" autocomplete="off"></div>
+      <div class="err" id="err"></div>
+      <button class="btn" id="book" onclick="book()" disabled data-t="book"></button>
+    </div>
+    <div id="done-box" class="hidden">
+      <div class="done">
+        <div class="tick">✓</div>
+        <h2 data-t="doneTitle"></h2>
+        <div class="when" id="done-when"></div>
+        <p data-t="doneSub"></p>
+        <p id="done-addr"></p>
+      </div>
+      <a class="btn hidden" id="map-btn" target="_blank" rel="noopener"><span data-t="map"></span></a>
+      <a class="btn btn-out hidden" id="call-btn"><span data-t="call"></span></a>
+    </div>
+    <div id="msg-box" class="hidden"><div class="done"><p id="msg"></p></div>
+      <a class="btn btn-out hidden" id="call2"><span data-t="call"></span></a></div>
+  </div>
+  <div class="foot">DigiSmart School</div>
+</div>
+<script>
+const API = '/api/grow-followup';
+const P = new URLSearchParams(location.search);
+const SCHOOL = (P.get('s') || '').trim(), E = (P.get('e') || '').trim(), SRC = (P.get('src') || 'website').trim();
+const TEXT = {
+  en: { tag: 'Come and see our school', title: 'Book a school visit', sub: 'Choose a day and time that suits you. Meet our teachers and see the classrooms.',
+    parent: 'Parent name', mobile: 'Mobile number', child: "Child's name", cls: 'Class wanted', choose: '— Choose class —',
+    book: 'Book this visit', booking: 'Booking…', pickTime: 'Please choose a time', doneTitle: 'Your visit is booked!',
+    doneSub: 'Please come to the school office at this time. We look forward to meeting you.', map: '📍 Directions to the school', call: '📞 Call the school',
+    already: 'You already have a visit on {v}. Choosing a new time will change it.', hello: 'Hello {p}!',
+    closed: 'Online visit booking is not open right now. Please call the school to fix a visit.', none: 'No free visit times in the next days. Please call the school.',
+    badLink: 'This visit link is not complete. Please ask the school for the correct link.',
+    needName: 'Please enter your name.', needMobile: 'Please enter a correct 10-digit mobile number.', netErr: 'Could not book. Please check your internet and try again.', full: 'full' },
+  ta: { tag: 'எங்கள் பள்ளியை நேரில் வந்து பாருங்கள்', title: 'பள்ளி வருகைக்கு நேரம் பதிவு செய்ய', sub: 'உங்களுக்கு வசதியான நாளையும் நேரத்தையும் தேர்வு செய்யுங்கள். ஆசிரியர்களைச் சந்தித்து வகுப்பறைகளைப் பாருங்கள்.',
+    parent: 'பெற்றோர் பெயர்', mobile: 'கைபேசி எண்', child: 'குழந்தையின் பெயர்', cls: 'சேர விரும்பும் வகுப்பு', choose: '— வகுப்பைத் தேர்ந்தெடுக்கவும் —',
+    book: 'இந்த நேரத்தைப் பதிவு செய்', booking: 'பதிவு செய்கிறது…', pickTime: 'நேரத்தைத் தேர்வு செய்யவும்', doneTitle: 'உங்கள் வருகை பதிவாகிவிட்டது!',
+    doneSub: 'இந்த நேரத்தில் பள்ளி அலுவலகத்திற்கு வாருங்கள். உங்களைச் சந்திக்க ஆவலுடன் காத்திருக்கிறோம்.', map: '📍 பள்ளிக்கு வழி', call: '📞 பள்ளியை அழைக்க',
+    already: 'உங்களுக்கு ஏற்கனவே {v} அன்று வருகை பதிவாகியுள்ளது. புதிய நேரத்தைத் தேர்வு செய்தால் அது மாறும்.', hello: 'வணக்கம் {p}!',
+    closed: 'இப்போது இணையம் மூலம் வருகை பதிவு இல்லை. பள்ளியை அழைத்து நேரத்தை முடிவு செய்யுங்கள்.', none: 'அடுத்த சில நாட்களில் காலியான நேரம் இல்லை. பள்ளியை அழைக்கவும்.',
+    badLink: 'இந்த இணைப்பு முழுமையாக இல்லை. சரியான இணைப்பைப் பள்ளியிடம் கேட்கவும்.',
+    needName: 'உங்கள் பெயரை உள்ளிடவும்.', needMobile: 'சரியான 10 இலக்க கைபேசி எண்ணை உள்ளிடவும்.', netErr: 'பதிவு செய்ய முடியவில்லை. இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்.', full: 'நிரம்பியது' }
+};
+const DAYS_TA = { Sunday: 'ஞாயிறு', Monday: 'திங்கள்', Tuesday: 'செவ்வாய்', Wednesday: 'புதன்', Thursday: 'வியாழன்', Friday: 'வெள்ளி', Saturday: 'சனி' };
+const CLASSES = [['PreKG', 'Pre-KG'], ['LKG', 'LKG'], ['UKG', 'UKG']].concat([1,2,3,4,5,6,7,8,9,10,11,12].map(n => ['Class ' + n, n + 'ஆம் வகுப்பு']));
+let lang = P.get('lang') === 'ta' ? 'ta' : 'en';
+try { if (!P.get('lang') && localStorage.getItem('enq_lang') === 'ta') lang = 'ta'; } catch (e) {}
+let data = null, dayI = 0, chosen = '', phone = '';
+function t(k) { return (TEXT[lang] && TEXT[lang][k]) || TEXT.en[k] || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function setLang(l) {
+  lang = l === 'ta' ? 'ta' : 'en';
+  try { localStorage.setItem('enq_lang', lang); } catch (e) {}
+  document.documentElement.lang = lang;
+  document.getElementById('l-en').classList.toggle('on', lang === 'en');
+  document.getElementById('l-ta').classList.toggle('on', lang === 'ta');
+  document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
+  const sel = document.getElementById('cls'), keep = sel.value;
+  sel.innerHTML = '<option value="">' + t('choose') + '</option>' + CLASSES.map(c => '<option value="' + c[0] + '">' + (lang === 'ta' && /\d/.test(c[0]) ? c[1] + ' (' + c[0] + ')' : c[0].replace('PreKG', 'Pre-KG')) + '</option>').join('');
+  sel.value = keep;
+  if (data) { renderMe(); renderDays(); }
+}
+function showErr(m) { const e = document.getElementById('err'); e.textContent = m || ''; e.style.display = m ? 'block' : 'none'; }
+function say(m) {
+  ['pick-box', 'done-box'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  document.getElementById('msg-box').classList.remove('hidden'); document.getElementById('msg').textContent = m;
+  if (phone) { const c = document.getElementById('call2'); c.href = 'tel:' + phone; c.classList.remove('hidden'); }
+}
+async function post(b) {
+  const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+  try { return await r.json(); } catch (e) { return { ok: false, error: t('netErr') }; }
+}
+function hm(at) { const h = +at.slice(11, 13), m = at.slice(14, 16); return ((h % 12) || 12) + ':' + m + ' ' + (h < 12 ? 'AM' : 'PM'); }
+function dayLabel(d) { const [w, rest] = d.label.split(', '); return { w: lang === 'ta' ? DAYS_TA[w] || w : w.slice(0, 3), n: rest }; }
+function renderMe() {
+  const box = document.getElementById('me');
+  if (!data.me) { box.classList.add('hidden'); return; }
+  box.innerHTML = esc(t('hello').replace('{p}', data.me.parent || '')) + (data.me.visit ? '<br>' + esc(t('already').replace('{v}', data.me.visit)) : '');
+  box.classList.remove('hidden');
+}
+function renderDays() {
+  document.getElementById('days').innerHTML = data.days.map((d, i) => { const l = dayLabel(d);
+    return '<button type="button" class="day' + (i === dayI ? ' on' : '') + '" onclick="pickDay(' + i + ')">' + esc(l.w) + '<b>' + esc(l.n.split(' ')[0]) + '</b>' + esc(l.n.split(' ')[1] || '') + '</button>'; }).join('');
+  const d = data.days[dayI];
+  document.getElementById('times').innerHTML = d ? d.times.map(x => '<button type="button" class="time' + (x.at === chosen ? ' on' : '') + '"' + (x.free ? '' : ' disabled title="' + t('full') + '"')
+    + ' onclick="pickTime(\'' + x.at + '\')">' + hm(x.at) + '</button>').join('') : '';
+}
+function pickDay(i) { dayI = i; renderDays(); }
+function pickTime(at) { chosen = at; renderDays(); document.getElementById('book').disabled = false; showErr(''); }
+function cleanMobile(v) { let d = String(v || '').replace(/\D/g, ''); if (d.length > 10 && d.startsWith('91')) d = d.slice(2); if (d.length === 11 && d.startsWith('0')) d = d.slice(1); return /^[6-9]\d{9}$/.test(d) ? d : ''; }
+async function load() {
+  setLang(lang);
+  if (!/^[a-zA-Z0-9_-]{2,64}$/.test(SCHOOL)) { say(t('badLink')); return; }
+  const d = await post({ action: 'slots', school: SCHOOL, e: E || undefined });
+  if (!d.ok) { say(d.error || t('badLink')); return; }
+  data = d; phone = String(d.school.phone || '').replace(/[^\d+]/g, '');
+  document.getElementById('school-name').textContent = d.school.name;
+  document.title = t('title') + ' — ' + d.school.name;
+  if (d.school.logo) { const img = new Image(); img.alt = ''; img.onload = () => { const b = document.getElementById('logo'); b.innerHTML = ''; b.appendChild(img); }; img.src = d.school.logo; }
+  if (!d.on) { say(t('closed')); return; }
+  if (!d.days.length) { say(t('none')); return; }
+  document.getElementById('pick-box').classList.remove('hidden');
+  if (!d.me) document.getElementById('who').classList.remove('hidden');
+  renderMe(); renderDays();
+}
+async function book() {
+  if (!chosen) { showErr(t('pickTime')); return; }
+  const b = { action: 'book', school: SCHOOL, at: chosen, website: document.getElementById('website').value, src: SRC };
+  if (E) b.e = E;
+  else {
+    const parent = document.getElementById('parent').value.trim(), mobile = cleanMobile(document.getElementById('mobile').value);
+    if (!parent) { showErr(t('needName')); return; }
+    if (!mobile) { showErr(t('needMobile')); return; }
+    b.entry = { parent_name: parent, mobile, child_name: document.getElementById('child').value.trim(), class_wanted: document.getElementById('cls').value };
+  }
+  const btn = document.getElementById('book'); btn.disabled = true; btn.textContent = t('booking');
+  try {
+    const d = await post(b);
+    if (!d.ok) {
+      showErr(d.error || t('netErr')); btn.disabled = false; btn.textContent = t('book');
+      if (/taken/.test(d.error || '')) { const r = await post({ action: 'slots', school: SCHOOL, e: E || undefined }); if (r.ok) { data = r; chosen = ''; renderDays(); btn.disabled = true; } }
+      return;
+    }
+    document.getElementById('pick-box').classList.add('hidden');
+    document.getElementById('done-box').classList.remove('hidden');
+    document.getElementById('done-when').textContent = d.label;
+    document.getElementById('done-addr').textContent = data.school.address || '';
+    if (data.school.map) { const m = document.getElementById('map-btn'); m.href = data.school.map; m.classList.remove('hidden'); }
+    if (phone) { const c = document.getElementById('call-btn'); c.href = 'tel:' + phone; c.classList.remove('hidden'); }
+    window.scrollTo(0, 0);
+  } catch (e) { showErr(t('netErr')); btn.disabled = false; btn.textContent = t('book'); }
+}
+load();
+</script>
+</body>
+</html>

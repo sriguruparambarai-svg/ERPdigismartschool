@@ -224,10 +224,12 @@ function facCard(f) {
   return '<article class="card' + (f.photo ? '' : ' noimg') + '">' + (f.photo ? '<div class="ph"><img src="' + esc(f.photo) + '" alt="' + esc(f.title) + '" loading="lazy"></div>' : '')
     + '<div class="bd"><h3>' + esc(f.title) + '</h3>' + (f.text ? '<p>' + esc(f.text) + '</p>' : '') + '</div></article>';
 }
-function ctaBlock(c, top) {
+function ctaBlock(c, top, o) {
+  o = o || {};
   return '<section style="padding-top:' + (top ? '80px' : '0') + '"><div class="wrap"><div class="cta"><div><h2>Admissions are open</h2>'
     + '<p>Tell us a little about your child and we will call you back to arrange a school visit.</p></div>'
-    + '<a class="btn gold" href="' + esc(c.enquire) + '">✍️ Enquire for admission</a></div></div></section>';
+    + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn gold" href="' + esc(c.enquire) + '">✍️ Enquire for admission</a>'
+    + (o.visitLink ? '<a class="btn line" href="' + esc(o.visitLink) + '">🏫 Book a school visit</a>' : '') + '</div></div></div></section>';
 }
 function pageHead(o, title, sub) {
   return '<div class="phead"><div class="wrap"><div class="crumb"><a href="' + esc(o.link('home')) + '">Home</a> › ' + esc(title) + '</div>'
@@ -253,7 +255,7 @@ function home(o) {
   <span class="kick">Admissions open</span>
   <h1>${esc(c.name)}</h1>
   <p class="tag">${esc(site.tagline || [site.board, school.city].filter(Boolean).join(' · '))}</p>
-  <div class="acts"><a class="btn gold" href="${esc(c.enquire)}">✍️ Enquire for admission</a>${c.phone ? '<a class="btn line" href="tel:' + esc(digits(c.phone)) + '">📞 Call ' + esc(c.phone) + '</a>' : ''}</div>
+  <div class="acts"><a class="btn gold" href="${esc(c.enquire)}">✍️ Enquire for admission</a>${o.visitLink ? '<a class="btn line" href="' + esc(o.visitLink) + '">🏫 Book a school visit</a>' : ''}${c.phone ? '<a class="btn line" href="tel:' + esc(digits(c.phone)) + '">📞 Call ' + esc(c.phone) + '</a>' : ''}</div>
 </div></div>
 ${facts.length ? '<div class="facts"><div class="wrap">' + facts.map(f => '<div class="fact"><small>' + f[0] + ' ' + esc(f[1]) + '</small><b>' + esc(f[2]) + '</b></div>').join('') + '</div></div>' : ''}
 
@@ -296,7 +298,7 @@ ${site.show_posts !== false && posts.length ? `<section id="news"><div class="wr
   <div class="cards">${posts.slice(0, 6).map(p => '<article class="card"><div class="ph"><img src="' + esc(p.photos[0]) + '" alt="' + esc(p.title || c.name) + '" loading="lazy"></div><div class="bd"><time>' + esc(niceDate(p.posted_at)) + '</time><h3>' + esc(p.title || 'School news') + '</h3><p>' + esc(shortText(p.caption_en, 160)) + '</p></div></article>').join('')}</div>
 </div></section>` : ''}
 
-${ctaBlock(c, !(site.show_posts !== false && posts.length))}
+${ctaBlock(c, !(site.show_posts !== false && posts.length), o)}
 
 <section id="contact" class="band"><div class="wrap contact">
   <div><div class="eyebrow">Visit us</div><h2>Contact</h2>
@@ -317,7 +319,7 @@ function facilitiesPage(o) {
   const c = common(o);
   const body = pageHead(o, 'Facilities', 'A look at our campus and what we offer every child.')
     + '<section><div class="wrap">' + (o.facilities.length ? '<div class="cards">' + o.facilities.map(facCard).join('') + '</div>' : '<div class="empty">Coming soon.</div>') + '</div></section>'
-    + ctaBlock(c, false);
+    + ctaBlock(c, false, o);
   return layout(o, 'facilities', 'Facilities — ' + c.name, 'Facilities at ' + c.name + ': ' + o.facilities.map(f => f.title).slice(0, 8).join(', '), body);
 }
 function noticesPage(o) {

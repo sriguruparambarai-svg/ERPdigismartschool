@@ -80,6 +80,11 @@ function render(d) {
   // To-dos — most important first
   const t = [];
   if (e.calls_due) t.push(todo('red', '📞', '<b>' + n(e.calls_due) + '</b> parent' + (e.calls_due > 1 ? 's' : '') + ' to call back today', 'From admission enquiries — a quick call turns an enquiry into a school visit.', 'enquiries.html', 'Call list'));
+  const fo = d.follow;
+  if (fo && fo.visits_today.length) t.unshift(todo('ok', '🏫', '<b>' + fo.visits_today.length + '</b> school visit' + (fo.visits_today.length > 1 ? 's' : '') + ' today',
+    fo.visits_today.map(v => esc(v.parent || 'Parent') + (v.child ? ' (' + esc(v.child) + ')' : '') + ' — ' + esc(v.label.replace(/^.*, /, ''))).join(' · '), 'grow-followup.html#visits', 'See'));
+  if (fo && fo.messages) t.push(todo('', '💬', '<b>' + n(fo.messages) + '</b> WhatsApp message' + (fo.messages > 1 ? 's' : '') + ' to send', 'Thank-you, visit invitations and reminders — ready to send.', 'grow-followup.html#msgs', 'Send'));
+  if (fo && fo.to_check) t.push(todo('', '❓', '<b>' + n(fo.to_check) + '</b> visit' + (fo.to_check > 1 ? 's' : '') + ' to check', 'Did the family come? One tap each.', 'grow-followup.html#check', 'Check'));
   if (!so.facebook) t.push(todo('red', '🔗', 'Connect Facebook & Instagram', 'Needed for posting by itself.', 'social-posts.html#settings', 'Connect'));
   if (p.waiting) t.push(todo('', '⏳', '<b>' + n(p.waiting) + '</b> post' + (p.waiting > 1 ? 's' : '') + ' waiting for your approval', '', 'social-posts.html#wait', 'Check'));
   if (p.ready_no_time) t.push(todo('', '🕒', '<b>' + n(p.ready_no_time) + '</b> approved post' + (p.ready_no_time > 1 ? 's have' : ' has') + ' no posting time', 'Give a time and it posts by itself.', 'social-posts.html#ready', 'Schedule'));

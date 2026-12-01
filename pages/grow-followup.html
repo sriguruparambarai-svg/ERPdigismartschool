@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Follow-up & visits — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.tab-bar{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:18px;flex-wrap:wrap}
+.tab{padding:9px 14px;font-size:13px;cursor:pointer;color:var(--text-muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.active{color:var(--maroon);border-bottom-color:var(--maroon);font-weight:600}
+.tab .cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:var(--maroon);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.hidden{display:none}
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid #F1E9DF;flex-wrap:wrap}
+.row:first-of-type{border-top:0}
+.row .ic{flex:0 0 40px;height:40px;border-radius:11px;background:#FBF1DC;display:flex;align-items:center;justify-content:center;font-size:19px}
+.row .who{flex:1;min-width:200px;font-size:14px}
+.row .who small{display:block;color:#8A7F76;font-size:12px}
+.row .acts{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FBF1DC;color:#8A6410;margin-left:6px}
+.chip.today{background:#E6F2E8;color:#2D7A3A}
+.btn-wa{background:#25D366;color:#fff;border:0}
+.btn-wa:hover{background:#1EB257;color:#fff}
+.ask{background:#FFFBF1;border:1px dashed var(--gold);border-radius:10px;padding:8px 10px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pv{white-space:pre-wrap;background:#F7F3EE;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:8px;width:100%}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lbl{font-size:12px;font-weight:600;color:#5C534B;margin:10px 0 4px}
+.daysel{display:flex;gap:6px;flex-wrap:wrap}
+.daysel label{display:flex;gap:4px;align-items:center;font-size:13px;border:1px solid var(--border);border-radius:8px;padding:5px 9px;cursor:pointer}
+.tpl{border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin-top:10px}
+.tpl b{font-size:13px;color:var(--maroon)}
+.tpl textarea{width:100%;min-height:70px;font-family:inherit;font-size:13px;margin-top:6px}
+.empty{color:#8A7F76;font-size:13px;padding:10px 0}
+.linkbox{display:flex;gap:6px;margin-top:8px}.linkbox input{flex:1}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">💬 Follow-up & visits</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="tab-bar">
+        <div class="tab active" data-tab="msgs" onclick="switchTab('msgs')">💬 Messages today <span class="cnt" id="cnt-msgs">0</span></div>
+        <div class="tab" data-tab="visits" onclick="switchTab('visits')">🗓 Visits <span class="cnt" id="cnt-visits">0</span></div>
+        <div class="tab" data-tab="check" onclick="switchTab('check')">❓ Did they come? <span class="cnt" id="cnt-check">0</span></div>
+        <div class="tab" data-tab="family" onclick="switchTab('family')">🔎 One family</div>
+        <div class="tab" data-tab="setup" onclick="switchTab('setup')">⚙️ Visit times & messages</div>
+      </div>
+      <div id="tab-msgs"><div class="box"><div class="empty">Loading…</div></div></div>
+      <div id="tab-visits" class="hidden"></div>
+      <div id="tab-check" class="hidden"></div>
+      <div id="tab-family" class="hidden"></div>
+      <div id="tab-setup" class="hidden"></div>
+    </div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let D = null, asking = {}, fam = null;
+const TABS = ['msgs', 'visits', 'check', 'family', 'setup'];
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow-followup', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ action, token: token(), by: (typeof STAFF_NAME !== 'undefined' && STAFF_NAME) || '' }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function switchTab(n) {
+  if (TABS.indexOf(n) === -1) n = 'msgs';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === n));
+  TABS.forEach(x => document.getElementById('tab-' + x).classList.toggle('hidden', x !== n));
+  if (location.hash !== '#' + n) history.replaceState(null, '', location.pathname + '#' + n);
+}
+function who(e) { return '<b>' + esc(e.parent || 'Parent') + '</b>' + (e.child ? ' · ' + esc(e.child) : '') + (e.class ? ' · ' + esc(e.class) : ''); }
+
+// ── 💬 Messages today ──
+function renderMsgs() {
+  const box = document.getElementById('tab-msgs');
+  document.getElementById('cnt-msgs').textContent = D.todo.length;
+  box.innerHTML = '<div class="box"><h3>💬 Messages to send today</h3>'
+    + '<div class="help">Tap <b>Send on WhatsApp</b> — WhatsApp opens on this phone with the message ready' + (D.tamil ? ' (English + Tamil)' : '') + '. Press send there, then come back and tap <b>Yes, sent</b>.</div>'
+    + (D.todo.length ? D.todo.map(x => {
+        const k = D.kinds[x.kind] || {};
+        return '<div class="row" id="m-' + esc(x.id) + '"><div class="ic">' + (k.icon || '💬') + '</div><div class="who">' + who(x) + '<small>' + esc(k.label) + ' — ' + esc(x.why) + ' · 📞 ' + esc(x.mobile) + '</small></div>'
+          + '<div class="acts">' + (asking[x.id] ? '<div class="ask">Did you send it? <button class="btn btn-primary btn-sm" onclick="sent(\'' + esc(x.id) + '\',\'' + x.kind + '\')">✓ Yes, sent</button><button class="btn btn-secondary btn-sm" onclick="notNow(\'' + esc(x.id) + '\')">Not now</button></div>'
+            : '<button class="btn btn-wa btn-sm" onclick="wa(\'' + esc(x.id) + '\',\'' + x.kind + '\')">💬 Send on WhatsApp</button><button class="btn btn-secondary btn-sm" onclick="peek(\'' + esc(x.id) + '\',\'' + x.kind + '\')">👀 See text</button>')
+          + '</div><div class="pv hidden" id="pv-' + esc(x.id) + '"></div></div>';
+      }).join('') : '<div class="empty">✅ Nothing to send today. New enquiries, visits tomorrow and admissions show up here by themselves.</div>')
+    + '</div>';
+}
+async function wa(id, kind) {
+  const win = window.open('about:blank', '_blank');
+  try {
+    const d = await api('message', { id, kind });
+    if (!d.wa) { if (win) win.close(); showToast('⚠️ This family has no mobile number.', 'error'); return; }
+    if (win) win.location.href = d.wa; else location.href = d.wa;
+    asking[id] = kind; renderMsgs(); renderFamily();
+  } catch (e) { if (win) win.close(); showToast('⚠️ ' + e.message, 'error'); }
+}
+async function peek(id, kind) {
+  const el = document.getElementById('pv-' + id) || document.getElementById('fam-pv');
+  try { const d = await api('message', { id, kind }); el.textContent = d.text; el.classList.toggle('hidden'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function sent(id, kind) {
+  try { await api('sent', { id, kind }); delete asking[id]; showToast('Noted in the enquiry.', 'success'); await load(true); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+function notNow(id) { delete asking[id]; renderMsgs(); renderFamily(); }
+
+// ── 🗓 Visits / ❓ Did they come? ──
+function renderVisits() {
+  document.getElementById('cnt-visits').textContent = D.visits.length;
+  document.getElementById('cnt-check').textContent = D.check.length;
+  const link = D.visit_link;
+  document.getElementById('tab-visits').innerHTML = '<div class="box"><h3>🗓 Coming visits</h3>'
+    + (D.settings.on ? '<div class="help">Parents book themselves from the enquiry form, the visit-invitation message and your website. Share this link anywhere too:</div>'
+        + '<div class="linkbox"><input class="form-control" readonly value="' + esc(link) + '" onclick="this.select()"><button class="btn btn-secondary btn-sm" onclick="copyLink()">📋 Copy</button></div>'
+      : '<div class="ai-warn" style="margin-top:6px">Online booking is <b>off</b>. Switch it on in <a href="#setup" onclick="switchTab(\'setup\')">⚙️ Visit times & messages</a> so parents can book by themselves.</div>')
+    + (D.visits.length ? D.visits.map(v => '<div class="row"><div class="ic">🏫</div><div class="who">' + who(v) + (v.today ? '<span class="chip today">Today</span>' : '') + '<small>' + esc(v.label) + ' · 📞 ' + esc(v.mobile) + '</small></div>'
+        + '<div class="acts"><a class="btn btn-secondary btn-sm" href="tel:' + esc(v.mobile) + '">📞 Call</a><button class="btn btn-secondary btn-sm" onclick="mark(\'' + esc(v.id) + '\',\'cancelled\')">Cancel visit</button>'
+        + (v.today ? '<button class="btn btn-primary btn-sm" onclick="mark(\'' + esc(v.id) + '\',\'visited\')">✓ They came</button>' : '') + '</div></div>').join('')
+      : '<div class="empty">No visits booked yet.</div>') + '</div>';
+  document.getElementById('tab-check').innerHTML = '<div class="box"><h3>❓ Did they come?</h3><div class="help">Visits whose time has passed. Tap what happened — Grow then suggests the right message.</div>'
+    + (D.check.length ? D.check.map(v => '<div class="row"><div class="ic">❓</div><div class="who">' + who(v) + '<small>' + esc(v.label) + ' · 📞 ' + esc(v.mobile) + '</small></div>'
+        + '<div class="acts"><button class="btn btn-primary btn-sm" onclick="mark(\'' + esc(v.id) + '\',\'visited\')">✓ They came</button><button class="btn btn-secondary btn-sm" onclick="mark(\'' + esc(v.id) + '\',\'no_show\')">✗ Didn\'t come</button></div></div>').join('')
+      : '<div class="empty">Nothing to check.</div>') + '</div>';
+}
+async function mark(id, status) {
+  if (status === 'cancelled' && !confirmAction('Cancel this visit?')) return;
+  try { await api('visit_mark', { id, status }); showToast(status === 'visited' ? 'Marked as visited — a thank-you message is waiting in Messages today.' : status === 'no_show' ? 'Noted — call them today to fix a new time.' : 'Visit cancelled.', 'success'); await load(true); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function copyLink() { try { await navigator.clipboard.writeText(D.visit_link); showToast('Link copied.', 'success'); } catch (e) { prompt('Copy this link:', D.visit_link); } }
+
+// ── 🔎 One family: book a visit, or send any message ──
+function renderFamily() {
+  const box = document.getElementById('tab-family');
+  const q = (document.getElementById('fq') || {}).value || '';
+  const list = q.trim().length >= 2 ? D.enquiries.filter(e => (e.parent + ' ' + e.child + ' ' + e.mobile).toLowerCase().indexOf(q.trim().toLowerCase()) !== -1).slice(0, 8) : [];
+  const f = fam && D.enquiries.find(e => e.id === fam);
+  const tomorrow = new Date(Date.now() + 5.5 * 3600000 + 86400000).toISOString().slice(0, 10);
+  box.innerHTML = '<div class="box"><h3>🔎 Book a visit or send a message to one family</h3><div class="help">For parents who call or walk in. Type a name or mobile number.</div>'
+    + '<input class="form-control" id="fq" style="margin-top:8px" placeholder="Parent / child name or mobile" value="' + esc(q) + '" oninput="fam=null;renderFamily();document.getElementById(\'fq\').focus()">'
+    + (f ? '' : list.map(e => '<div class="row" style="cursor:pointer" onclick="fam=\'' + esc(e.id) + '\';renderFamily()"><div class="ic">👪</div><div class="who">' + who(e) + '<small>📞 ' + esc(e.mobile) + (e.label ? ' · visit ' + esc(e.label) : '') + '</small></div><span class="go" style="color:var(--maroon);font-weight:700">Choose →</span></div>').join(''))
+    + (f ? '<div class="row"><div class="ic">👪</div><div class="who">' + who(f) + '<small>📞 ' + esc(f.mobile) + (f.label ? ' · visit booked: ' + esc(f.label) : '') + '</small></div><button class="btn btn-secondary btn-sm" onclick="fam=null;renderFamily()">Change</button></div>'
+        + '<div class="grid2"><div><div class="lbl">🗓 Book a school visit</div><div style="display:flex;gap:6px;flex-wrap:wrap"><input type="date" class="form-control" id="bd" value="' + tomorrow + '" style="max-width:170px"><input type="time" class="form-control" id="bt" value="' + esc(D.settings.from) + '" style="max-width:130px">'
+        + '<button class="btn btn-gold btn-sm" onclick="bookFor()">Book</button></div></div>'
+        + '<div><div class="lbl">💬 Send a message</div><div style="display:flex;gap:6px;flex-wrap:wrap"><select class="form-control" id="mk" style="max-width:200px">' + Object.keys(D.kinds).map(k => '<option value="' + k + '">' + D.kinds[k].icon + ' ' + esc(D.kinds[k].label) + '</option>').join('') + '</select>'
+        + (asking[f.id] ? '<div class="ask">Sent? <button class="btn btn-primary btn-sm" onclick="sent(\'' + esc(f.id) + '\',asking[\'' + esc(f.id) + '\'])">✓ Yes</button><button class="btn btn-secondary btn-sm" onclick="notNow(\'' + esc(f.id) + '\')">Not now</button></div>'
+          : '<button class="btn btn-wa btn-sm" onclick="wa(\'' + esc(f.id) + '\',document.getElementById(\'mk\').value)">💬 WhatsApp</button><button class="btn btn-secondary btn-sm" onclick="peek(\'' + esc(f.id) + '\',document.getElementById(\'mk\').value)">👀</button>')
+        + '</div></div></div><div class="pv hidden" id="fam-pv"></div>' : '')
+    + '</div>';
+}
+async function bookFor() {
+  const d = document.getElementById('bd').value, t = document.getElementById('bt').value;
+  if (!d || !t) return showToast('Please choose the date and time.', 'error');
+  try { const r = await api('book', { id: fam, at: d + 'T' + t }); showToast('Visit booked: ' + r.label, 'success'); await load(true); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+
+// ── ⚙️ Visit times & messages ──
+const DAY_N = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function renderSetup() {
+  const v = D.settings, box = document.getElementById('tab-setup');
+  if (!D.can_settings) { box.innerHTML = '<div class="box"><div class="help">Only the owner / principal can change visit times and message wording.</div></div>'; return; }
+  box.innerHTML = '<div class="box"><h3>🗓 Visit times</h3>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:600"><input type="checkbox" id="v-on"' + (v.on ? ' checked' : '') + '> Let parents book a school visit online</label>'
+    + '<div class="lbl">Days</div><div class="daysel">' + DAY_N.map((n, i) => '<label><input type="checkbox" class="v-day" value="' + i + '"' + (v.days.indexOf(i) !== -1 ? ' checked' : '') + '> ' + n + '</label>').join('') + '</div>'
+    + '<div class="grid2"><div><div class="lbl">From</div><input type="time" class="form-control" id="v-from" value="' + esc(v.from) + '"></div><div><div class="lbl">To</div><input type="time" class="form-control" id="v-to" value="' + esc(v.to) + '"></div>'
+    + '<div><div class="lbl">One visit every</div><select class="form-control" id="v-step">' + [15, 20, 30, 45, 60].map(m => '<option value="' + m + '"' + (v.step === m ? ' selected' : '') + '>' + m + ' minutes</option>').join('') + '</select></div>'
+    + '<div><div class="lbl">Families at the same time</div><input type="number" min="1" max="20" class="form-control" id="v-per" value="' + v.per_slot + '"></div>'
+    + '<div><div class="lbl">Parents can book up to</div><select class="form-control" id="v-ahead">' + [7, 14, 21, 30].map(n => '<option value="' + n + '"' + (v.ahead === n ? ' selected' : '') + '>' + n + ' days ahead</option>').join('') + '</select></div>'
+    + '<div><div class="lbl">Closed days (holidays) — one per line</div><textarea class="form-control" id="v-closed" rows="3" placeholder="2026-12-25">' + esc((v.closed || []).join('\n')) + '</textarea></div></div>'
+    + '<button class="btn btn-gold" style="margin-top:12px" onclick="saveVisit()">💾 Save visit times</button></div>'
+    + '<div class="box"><h3>💬 Message wording</h3><div class="help">These are used for every family. Words in { } are filled in by themselves: {parent} {child} {school} {phone} {link} (visit booking link) {visit} (visit day & time) {map}.'
+    + (D.tamil ? ' Your school sends English with Tamil below.' : ' Tamil lines are added when Tamil messages are switched on for your school.') + '</div>'
+    + Object.keys(D.kinds).map(k => { const t = Object.assign({}, D.defaults[k], D.templates[k] || {});
+        return '<div class="tpl"><b>' + D.kinds[k].icon + ' ' + esc(D.kinds[k].label) + '</b>' + (D.templates[k] ? ' <a href="#" style="font-size:12px" onclick="resetTpl(\'' + k + '\');return false">Reset to standard</a>' : '')
+          + '<textarea id="t-en-' + k + '">' + esc(t.en) + '</textarea><textarea id="t-ta-' + k + '" class="ta">' + esc(t.ta) + '</textarea></div>'; }).join('')
+    + '<button class="btn btn-gold" style="margin-top:12px" onclick="saveTpl()">💾 Save messages</button></div>';
+}
+async function saveVisit() {
+  const visit = { on: document.getElementById('v-on').checked, days: Array.from(document.querySelectorAll('.v-day:checked')).map(x => +x.value),
+    from: document.getElementById('v-from').value, to: document.getElementById('v-to').value, step: +document.getElementById('v-step').value,
+    per_slot: +document.getElementById('v-per').value, ahead: +document.getElementById('v-ahead').value,
+    closed: document.getElementById('v-closed').value.split(/[\s,]+/).filter(Boolean) };
+  if (!visit.days.length) return showToast('Please tick at least one day.', 'error');
+  try { await api('settings_save', { visit }); showToast(visit.on ? 'Saved — parents can now book visits.' : 'Saved.', 'success'); await load(true); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function saveTpl(reset) {
+  const templates = {};
+  Object.keys(D.kinds).forEach(k => { if (k !== reset) templates[k] = { en: document.getElementById('t-en-' + k).value, ta: document.getElementById('t-ta-' + k).value }; });
+  try { await api('settings_save', { templates }); showToast('Messages saved.', 'success'); await load(true); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+function resetTpl(k) { if (confirmAction('Go back to the standard wording for this message?')) saveTpl(k); }
+
+async function load(keepTab) {
+  try {
+    D = await api('get');
+    renderMsgs(); renderVisits(); renderFamily(); renderSetup();
+    if (!keepTab) switchTab((location.hash || '').replace('#', ''));
+  } catch (e) { document.getElementById('tab-msgs').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('enquiry');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  load();
+});
+window.addEventListener('hashchange', () => switchTab((location.hash || '').replace('#', '')));
+</script>
+</body>
+</html>

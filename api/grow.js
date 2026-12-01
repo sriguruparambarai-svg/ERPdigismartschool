@@ -137,6 +137,20 @@ module.exports = async (req, res) => {
       (enq || []).forEach(e => { bySource[e.source || 'other'] = (bySource[e.source || 'other'] || 0) + 1; });
       const s = (site || [])[0] || null, st = (settings || [])[0] || {};
       const v = visits || [];
+      // Follow-up messages to send + school visits (step-grow-followup.sql; quietly skipped before it is run)
+      let follow = null;
+      try {
+        const F = require('./_followup');
+        const since = new Date(Date.now() - 120 * 86400000).toISOString();
+        const rows = (await sb('GET', 'admission_enquiries?school_id=eq.' + enc(sid) + '&or=(' + enc('created_at.gte."' + since + '",visit_status.eq.booked,updated_at.gte."' + since + '"') + ')'
+          + '&select=id,parent_name,child_name,class_wanted,mobile,stage,created_at,updated_at,visit_at,visit_status,msgs&limit=3000')) || [];
+        const nowMs = Date.now();
+        const booked = rows.filter(r => r.visit_status === 'booked' && r.visit_at);
+        follow = { messages: F.suggestions(rows).length,
+          visits_today: booked.filter(r => F.istOf(r.visit_at).slice(0, 10) === today).map(r => ({ parent: str(r.parent_name, 60), child: str(r.child_name, 60), label: F.niceVisit(r.visit_at) })),
+          visits_week: booked.filter(r => Date.parse(r.visit_at) >= nowMs && Date.parse(r.visit_at) < nowMs + 7 * 86400000).length,
+          to_check: booked.filter(r => Date.parse(r.visit_at) < nowMs - 3600000).length };
+      } catch (e) {}
       // Birthdays in the coming week (for the birthday posters)
       let birthdays = 0;
       try {
@@ -153,7 +167,7 @@ module.exports = async (req, res) => {
           facilities: Array.isArray(s.facilities) ? s.facilities.length : 0,
           visits_30: v.reduce((a, x) => a + (x.views || 0), 0), visits_today: (v.find(x => x.day === today) || {}).views || 0, counting: visits !== null } : null,
         social: { facebook: !!st.meta_page_id, page: str(st.meta_page_name, 80), instagram: !!st.meta_ig_id, google: false },
-        students: students || 0, birthdays_week: birthdays });
+        students: students || 0, birthdays_week: birthdays, follow });
     }
 
     // ══════ Students (Grow-only schools — the ERP add-on keeps its own student list) ══════
