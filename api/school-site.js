@@ -16,6 +16,8 @@
 //   POST { token, action: 'photo_pick', url }          → { ok, url }   (a copy of a post photo, so it is never auto-deleted)
 //   POST { token, action: 'doc_url', ext }              → { ok, upload_url, public_url }  (CBSE disclosure PDFs, sent straight to storage)
 //
+// Admissions page + Gallery page (Dec 2026): school_sites.admissions, school_sites.show_gallery (step-site-pages.sql).
+// The gallery is made by itself from the school's posted photo posts (posters, birthdays, notices, toppers left out).
 // CBSE Mandatory Public Disclosure (Dec 2026): school_sites.cbse (step-site-cbse.sql). When switched on, the website gets a
 // "Mandatory Public Disclosure" button on every page and the page /mandatory-disclosure in CBSE's Appendix IX format.
 //
@@ -66,6 +68,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/admissions|show_gallery/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Admissions and Gallery pages are not set up yet. Please run step-site-pages.sql in Supabase once.');
     if (/\bcbse\b/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The CBSE disclosure is not set up yet. Please run step-site-cbse.sql in Supabase once.');
     if (/principal_|vision|mission|facilities|achievements|show_notices|show_toppers|show_parent/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The new website sections are not set up yet. Please run step-school-website-2.sql in Supabase once.');
     if (/duplicate key/i.test(msg) && /domain/.test(msg)) throw new Error('That web address is already used by another school.');
@@ -101,6 +104,29 @@ async function latestPosts(sid, n) {
       + '&class_name=neq.' + encodeURIComponent('Birthday Wishes') + '&select=id,title,caption_en,photos,posted_at,class_name,note&order=posted_at.desc&limit=' + (n || 9))) || [];
     return rows.filter(p => !/^birthday:/.test(p.note || '') && (p.photos || []).some(u => okUrl(u, postPhotoBase(sid))));
   } catch (e) { return []; }
+}
+
+// Gallery albums: every posted photo post of the last 18 months (ready-made posters are not albums)
+const NOT_ALBUMS = ['Birthday Wishes', 'Admissions', 'Testimonials', 'Notices', 'Toppers', 'Daily Posters', 'Festival Wishes'];
+async function latestAlbums(sid) {
+  try {
+    const since = new Date(Date.now() - 548 * 86400000).toISOString();
+    const rows = (await sb('GET', 'social_posts?school_id=eq.' + encodeURIComponent(sid) + '&status=eq.posted&photos_removed=is.false'
+      + '&class_name=not.in.' + encodeURIComponent('(' + NOT_ALBUMS.map(c => '"' + c + '"').join(',') + ')') + '&posted_at=gte.' + encodeURIComponent(since)
+      + '&select=id,title,class_name,photos,posted_at,note&order=posted_at.desc&limit=80')) || [];
+    return rows.filter(p => !/^(birthday|notice|toppers|admission|testimonial):/.test(p.note || ''))
+      .map(p => ({ title: str(p.title, 80) || 'School activity', cls: /whole school/i.test(p.class_name || '') ? '' : str(p.class_name, 30),
+        date: String(p.posted_at || '').slice(0, 10), photos: (p.photos || []).filter(u => okUrl(u, postPhotoBase(sid))).slice(0, 12) }))
+      .filter(a => a.photos.length).slice(0, 60);
+  } catch (e) { return []; }
+}
+function cleanAdmissions(a) {
+  a = a && typeof a === 'object' ? a : {};
+  const lines = (l, max, n) => (Array.isArray(l) ? l : []).map(x => str(x, max)).filter(Boolean).slice(0, n);
+  return { on: a.on === true, year: str(a.year, 20), intro: str(a.intro, 800),
+    steps: lines(a.steps, 200, 8), docs: lines(a.docs, 150, 15),
+    ages: (Array.isArray(a.ages) ? a.ages : []).map(x => ({ cls: str(x && x.cls, 30), age: str(x && x.age, 100) })).filter(x => x.cls && x.age).slice(0, 16),
+    faqs: (Array.isArray(a.faqs) ? a.faqs : []).map(x => ({ q: str(x && x.q, 200), a: str(x && x.a, 800) })).filter(x => x.q && x.a).slice(0, 15) };
 }
 
 // Notices the school made in School Posters (holiday, PTM, exam …) — last 12 months
@@ -266,7 +292,8 @@ module.exports = async (req, res) => {
       const showNotices = site.show_notices !== false, showToppers = site.show_toppers !== false;
       if (q.sitemap) {
         const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements'],
-          site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : []);
+          site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : [],
+          site.admissions && site.admissions.on === true ? ['admissions'] : [], site.show_gallery !== false ? ['gallery'] : []);
         res.setHeader('Content-Type', 'application/xml');
         return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
           + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
@@ -274,13 +301,16 @@ module.exports = async (req, res) => {
       }
       const cbse = site.cbse && site.cbse.on === true ? cleanCbse(site.cbse, sid) : null;
       if (q.page === 'mandatory-disclosure' && !cbse) return notFound(res, 'This page is not available.');
+      const adm = site.admissions && site.admissions.on === true ? cleanAdmissions(site.admissions) : null;
+      const showGallery = site.show_gallery !== false;
+      if ((q.page === 'admissions' && !adm) || (q.page === 'gallery' && !showGallery)) return notFound(res, 'This page is not available.');
       const page = R.PAGES[q.page] ? String(q.page) : 'home';
       const school = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
       const wantNotices = showNotices && (page === 'home' || page === 'notices');
       const wantTops = showToppers && (page === 'home' || page === 'achievements');
-      const [logo, posts, notices, toppers] = await Promise.all([schoolLogo(sid),
+      const [logo, posts, notices, toppers, albums] = await Promise.all([schoolLogo(sid),
         page === 'home' && site.show_posts !== false ? latestPosts(sid, 9) : [],
-        wantNotices ? latestNotices(sid) : [], wantTops ? latestToppers(sid) : null]);
+        wantNotices ? latestNotices(sid) : [], wantTops ? latestToppers(sid) : null, page === 'gallery' ? latestAlbums(sid) : []]);
       const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
       const base = site.domain && cleanDomain(host) === site.domain ? '/' : '/school/' + enc(site.slug || sid) + '/';
       const pq = preview ? '?preview=' + previewKey(sid) : '';
@@ -294,7 +324,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
-        words, cbse,
+        words, cbse, adm, showGallery, albums,
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
@@ -376,6 +406,8 @@ module.exports = async (req, res) => {
       if ('facilities' in f) patch.facilities = cleanList(f.facilities, sid, 12, false);
       if ('achievements' in f) patch.achievements = cleanList(f.achievements, sid, 30, true);
       if ('cbse' in f) patch.cbse = cleanCbse(f.cbse, sid);
+      if ('admissions' in f) patch.admissions = cleanAdmissions(f.admissions);
+      if ('show_gallery' in f) patch.show_gallery = f.show_gallery !== false;
       if ('published' in f) patch.published = f.published === true;
       if ('slug' in f) {
         const s = slugOf(f.slug);

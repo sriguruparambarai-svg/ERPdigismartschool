@@ -61,7 +61,13 @@ textarea.form-control{font-family:inherit}
 <script src="../js/config.js"></script>
 <script src="../js/sidebar.js"></script>
 <script>
-let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null;
+let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null, adm = null;
+// Admissions page (Dec 2026) — a ready start the school changes
+const ADM_STEPS = ['Fill the enquiry form on this website, or call / WhatsApp the school office', 'Visit the school with your child and meet the principal',
+  'A short, friendly interaction with your child (no written test for KG)', 'Fill the admission form and submit the documents', 'Pay the admission fee — your child is ready to join!'];
+const ADM_DOCS = ['Birth certificate of the child', 'Aadhaar card of the child', 'Aadhaar card of father / mother', 'Transfer Certificate (TC) — Class 1 and above',
+  'Last report card / progress card (if studied before)', '4 passport-size photos of the child', 'Community certificate (if available)'];
+const FAQ_IDEAS = ['Is there a school van?', 'What are the school timings?', 'Which languages are taught?', 'Is there an entrance test?', 'What is the class size?', 'Can we visit before joining?'];
 // CBSE Mandatory Public Disclosure (Dec 2026) — Appendix IX
 const CB_DOCS = [['affiliation','Affiliation / upgradation letter and recent extension'],['registration','Society / trust / company registration certificate'],
   ['noc','NOC from the State Govt. (if applicable)'],['rte','RTE recognition certificate and renewal (if applicable)'],['building','Building safety certificate (National Building Code)'],
@@ -125,6 +131,7 @@ function render() {
     + '<div class="lbl" style="margin-top:14px">Other achievements (competitions, sports, awards…)</div><div id="achs"></div>'
     + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="addAch()">+ Add an achievement</button></div>'
 
+    + admCard()
     + cbseCard()
     + '<div class="card mb-3"><div class="card-title">📍 Contact</div><div class="w-grid">'
     + field('f-phone', 'Phone', s.phone, '') + field('f-wa', 'WhatsApp number', s.whatsapp, 'office WhatsApp, 10 digits')
@@ -152,7 +159,42 @@ function render() {
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
     + '<span class="help" id="saved-note"></span></div>';
-  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs();
+  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs(); renderFaqs();
+}
+function admCard() {
+  return '<div class="card mb-3"><div class="card-title">🎓 Admissions page & 🖼 Gallery</div>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:500"><input type="checkbox" id="ad-on"' + (adm.on ? ' checked' : '') + ' onchange="document.getElementById(\'ad-box\').style.display=this.checked?\'\':\'none\'"> '
+    + 'Show an <b>Admissions</b> page — how to join, age for each class, documents and common questions</label>'
+    + '<div id="ad-box" style="' + (adm.on ? '' : 'display:none') + '"><div class="w-grid">'
+    + field('ad-year', 'Academic year', adm.year, 'e.g. 2027–28') + '<div></div>'
+    + field('ad-intro', 'A few welcoming lines (optional)', adm.intro, 'e.g. We welcome children from Pre-KG to Class 8. Seats are limited in each class.', 'full', 'ta')
+    + field('ad-steps', 'Steps to join — one per line', adm.steps.join('\n'), '', 'full', 'ta')
+    + field('ad-ages', 'Age for each class — one per line, like  LKG: 3½ years completed by 31 May', adm.ages.map(x => x.cls + ': ' + x.age).join('\n'),
+      'Pre-KG: 2½ years\nLKG: 3½ years\nUKG: 4½ years\nClass 1: 5½ years', 'full', 'ta')
+    + field('ad-docs', 'Documents to bring — one per line', adm.docs.join('\n'), '', 'full', 'ta') + '</div>'
+    + '<div class="lbl" style="margin-top:12px">Questions parents ask</div><div id="faqs"></div>'
+    + '<div class="chips">' + FAQ_IDEAS.map(t => '<button type="button" onclick="addFaq(\'' + t.replace(/'/g, "\\'") + '\')">+ ' + t + '</button>').join('') + '<button type="button" onclick="addFaq(\'\')">+ Other</button></div>'
+    + '<div class="help" style="margin-top:8px">Fees are not shown on this page.</div></div>'
+    + '<label class="tick" style="display:block;margin:16px 0 4px;font-weight:500"><input type="checkbox" id="f-gallery"' + (site.show_gallery !== false ? ' checked' : '') + '> '
+    + 'Show a <b>Gallery</b> page — albums made by themselves from your posted Facebook / Instagram photos, plus the photos chosen below</label>'
+    + '<div class="help">Posters, birthday wishes, notices and toppers are left out. A post whose photos were deleted after posting is left out too.</div></div>';
+}
+function renderFaqs() {
+  const b = document.getElementById('faqs'); if (!b) return;
+  b.innerHTML = adm.faqs.map((f, i) => '<div class="row-ed" style="grid-template-columns:1fr auto"><div class="f">'
+    + '<input class="form-control" data-faq="' + i + '" data-k="q" value="' + esc(f.q) + '" placeholder="Question">'
+    + '<textarea class="form-control" rows="2" data-faq="' + i + '" data-k="a" placeholder="Answer">' + esc(f.a) + '</textarea></div>'
+    + '<button class="btn btn-secondary btn-sm" title="Remove" onclick="dropFaq(' + i + ')">✕</button></div>').join('') || '<div class="help">No questions yet — tap a suggestion below.</div>';
+}
+function grabFaqs() { document.querySelectorAll('[data-faq]').forEach(el => { const f = adm.faqs[+el.dataset.faq]; if (f) f[el.dataset.k] = el.value; }); }
+function addFaq(q) { grabFaqs(); if (adm.faqs.length >= 15) return showToast('Up to 15 questions.', 'error'); adm.faqs.push({ q, a: '' }); renderFaqs(); }
+function dropFaq(i) { grabFaqs(); adm.faqs.splice(i, 1); renderFaqs(); }
+function admData() {
+  grabFaqs();
+  const ln = id => v(id).split('\n').map(x => x.trim()).filter(Boolean);
+  return { on: document.getElementById('ad-on').checked, year: v('ad-year'), intro: v('ad-intro'), steps: ln('ad-steps'), docs: ln('ad-docs'),
+    ages: ln('ad-ages').map(l => { const k = l.indexOf(':'); return k > 0 ? { cls: l.slice(0, k).trim(), age: l.slice(k + 1).trim() } : null; }).filter(x => x && x.cls && x.age),
+    faqs: adm.faqs.filter(f => (f.q || '').trim() && (f.a || '').trim()) };
 }
 function cbseCard() {
   const g = cb.general || {}, st = cb.staff || {}, inf = cb.infra || {};
@@ -317,7 +359,7 @@ function formData() {
     timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain'),
     principal_name: v('f-pname'), principal_role: v('f-prole'), principal_msg: v('f-pmsg'), principal_photo: pPhoto, vision: v('f-vision'), mission: v('f-mission'),
     facilities: (grab('fac'), facs.filter(x => (x.title || '').trim())), achievements: (grab('ach'), achs.filter(x => (x.title || '').trim())),
-    cbse: cbData(),
+    cbse: cbData(), admissions: admData(), show_gallery: document.getElementById('f-gallery').checked,
     show_notices: document.getElementById('f-notices').checked, show_toppers: document.getElementById('f-toppers').checked, show_parent: document.getElementById('f-parent').checked };
 }
 async function save(extra) {
@@ -346,6 +388,9 @@ function publish(on) {
     achs = (Array.isArray(site.achievements) ? site.achievements : []).map(x => Object.assign({}, x));
     pPhoto = site.principal_photo || '';
     cb = Object.assign({ on: false, docs: {} }, site.cbse || {}); cb.docs = Object.assign({}, cb.docs || {});
+    const A = site.admissions || {};
+    adm = { on: A.on === true, year: A.year || '', intro: A.intro || '', steps: (A.steps && A.steps.length ? A.steps : ADM_STEPS).slice(),
+      docs: (A.docs && A.docs.length ? A.docs : ADM_DOCS).slice(), ages: (A.ages || []).slice(), faqs: (A.faqs || []).map(f => Object.assign({}, f)) };
     render();
   } catch (e) {
     document.getElementById('w-body').innerHTML = '<div class="card"><div class="help" style="color:#A32D2D">' + esc(e.message) + '</div></div>';

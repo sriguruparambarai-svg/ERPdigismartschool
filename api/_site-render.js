@@ -12,7 +12,7 @@ function niceDate(iso) {
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
-const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery' };
 
 const CSS = `
 :root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
@@ -141,6 +141,29 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
   .vm{grid-template-columns:1fr}
   .note{flex-wrap:wrap}.note img{width:100%;height:auto;aspect-ratio:16/9;flex-basis:100%;margin-left:0}
 }
+/* Admissions + Gallery (Dec 2026) */
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:14px;counter-reset:st}
+.steps li{counter-increment:st;display:flex;gap:16px;align-items:flex-start;background:#fff;border:1px solid #EFE3D2;border-radius:16px;padding:16px 18px;font-size:17px}
+.steps li:before{content:counter(st);flex:0 0 38px;height:38px;border-radius:50%;background:#6B1A1A;color:#F5E6C8;display:flex;align-items:center;justify-content:center;font-weight:700}
+.adm2{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:44px}
+.box{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:22px 24px}
+.box h2{font-size:24px;margin:0 0 12px}
+.ages{width:100%;border-collapse:collapse;font-size:16px}.ages td{padding:9px 4px;border-bottom:1px solid #F1E7D8}.ages td:first-child{font-weight:600;color:#6B1A1A;width:40%}
+.docs{list-style:none;padding:0;margin:0}.docs li{padding:8px 0 8px 30px;position:relative;border-bottom:1px solid #F1E7D8}.docs li:before{content:'✓';position:absolute;left:4px;color:#2E7D32;font-weight:700}
+.faq details{background:#fff;border:1px solid #EFE3D2;border-radius:14px;padding:14px 18px;margin-top:10px}
+.faq summary{cursor:pointer;font-weight:600;font-size:17px;color:#3A2A22}.faq p{margin:10px 0 0;color:#5C534B}
+.yr{display:inline-block;background:#C9A84C;color:#3D0C0C;font-weight:700;border-radius:999px;padding:4px 14px;font-size:14px;margin-bottom:10px}
+.albums{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:20px;align-items:start}
+.album{display:flex;flex-direction:column;width:100%;background:#fff;border:1px solid #EFE3D2;border-radius:18px;overflow:hidden;cursor:pointer;text-align:left;padding:0;font:inherit;color:inherit}
+.album .cv{aspect-ratio:4/3;background:#EADBC6;position:relative}.album .cv img{width:100%;height:100%;object-fit:cover;display:block}
+.album .cv span{position:absolute;right:10px;bottom:10px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;border-radius:999px;padding:3px 10px}
+.album .bd{padding:12px 16px}.album h3{font-size:17px;margin:0 0 4px}.album time{font-size:13px;color:#8A7F76}
+.lb{position:fixed;inset:0;background:rgba(20,8,8,.94);z-index:50;display:none;align-items:center;justify-content:center;flex-direction:column;padding:20px}
+.lb.on{display:flex}.lb img{max-width:100%;max-height:78vh;border-radius:10px}
+.lb .cap{color:#F5E6C8;margin-top:12px;font-size:15px;text-align:center}
+.lb button{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;font-size:28px;width:52px;height:52px;border-radius:50%;cursor:pointer}
+.lb .x{top:16px;right:16px}.lb .pv{left:14px;top:50%}.lb .nx{right:14px;top:50%}
+@media(max-width:760px){.adm2{grid-template-columns:1fr}.steps li{font-size:16px}}
 /* CBSE Mandatory Public Disclosure (Dec 2026) */
 .mpd-bar{background:#F6E7C8;border-bottom:1px solid #E5CF9F;font-size:14px}
 .mpd-bar .wrap{display:flex;justify-content:center;align-items:center;gap:10px;padding:8px 20px;flex-wrap:wrap}
@@ -185,7 +208,8 @@ function layout(o, page, title, desc, body) {
   const { site, logo, preview, link, canonical, hero } = o;
   const c = common(o);
   const nav = [['home', 'Home'], site.about_en && ['about', 'About'], o.facilities.length && ['facilities', 'Facilities'],
-    o.showNotices && ['notices', 'Notices'], o.showAchievements && ['achievements', 'Achievements'], ['contact', 'Contact']].filter(Boolean);
+    o.adm && ['admissions', 'Admissions'], o.showNotices && ['notices', 'Notices'], o.showAchievements && ['achievements', 'Achievements'],
+    o.showGallery && ['gallery', 'Gallery'], ['contact', 'Contact']].filter(Boolean);
   const mpdLink = o.cbse ? link('mandatory-disclosure') : '';
   const navLink = k => k === 'about' || k === 'contact' ? link('home') + '#' + k : link(k);
   const ld = { '@context': 'https://schema.org', '@type': 'School', name: c.name, url: canonical(''), description: desc,
@@ -252,7 +276,8 @@ function ctaBlock(c, top, o) {
   return '<section style="padding-top:' + (top ? '80px' : '0') + '"><div class="wrap"><div class="cta"><div><h2>Admissions are open</h2>'
     + '<p>Tell us a little about your child and we will call you back to arrange a school visit.</p></div>'
     + '<div style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn gold" href="' + esc(c.enquire) + '">✍️ Enquire for admission</a>'
-    + (o.visitLink ? '<a class="btn line" href="' + esc(o.visitLink) + '">🏫 Book a school visit</a>' : '') + '</div></div></div></section>';
+    + (o.visitLink ? '<a class="btn line" href="' + esc(o.visitLink) + '">🏫 Book a school visit</a>' : '')
+    + (o.adm && o.page !== 'admissions' && o.link ? '<a class="btn line" href="' + esc(o.link('admissions')) + '">📋 How to join</a>' : '') + '</div></div></div></section>';
 }
 function pageHead(o, title, sub) {
   return '<div class="phead"><div class="wrap"><div class="crumb"><a href="' + esc(o.link('home')) + '">Home</a> › ' + esc(title) + '</div>'
@@ -373,6 +398,47 @@ function achievementsPage(o) {
   return layout(o, 'achievements', 'Achievements — ' + c.name, 'Achievements and class toppers of ' + c.name + '.', body);
 }
 
+// ════════ Admissions ════════
+function admissionsPage(o) {
+  const c = common(o), a = o.adm;
+  const body = pageHead(o, 'Admissions', 'Everything you need to know to join us.')
+    + '<section><div class="wrap">'
+    + (a.year ? '<div class="yr">Admissions open · ' + esc(a.year) + '</div>' : '')
+    + (a.intro ? '<div style="font-size:18px;max-width:780px;color:#4A3F38">' + para(a.intro) + '</div>' : '')
+    + (a.steps.length ? '<h2 style="font-size:28px;margin-top:30px">How to join</h2><ol class="steps">' + a.steps.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '')
+    + ((a.ages.length || a.docs.length) ? '<div class="adm2">'
+      + (a.ages.length ? '<div class="box"><h2>🎂 Age for each class</h2><table class="ages">' + a.ages.map(x => '<tr><td>' + esc(x.cls) + '</td><td>' + esc(x.age) + '</td></tr>').join('') + '</table></div>' : '')
+      + (a.docs.length ? '<div class="box"><h2>📁 Documents to bring</h2><ul class="docs">' + a.docs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '')
+      + '</div>' : '')
+    + (a.faqs.length ? '<h2 style="font-size:28px;margin-top:44px">Questions parents ask</h2><div class="faq">'
+      + a.faqs.map(f => '<details><summary>' + esc(f.q) + '</summary><p>' + esc(f.a).replace(/\n/g, '<br>') + '</p></details>').join('') + '</div>' : '')
+    + '</div></section>' + ctaBlock(c, false, o);
+  return layout(o, 'admissions', 'Admissions' + (a.year ? ' ' + a.year : '') + ' — ' + c.name,
+    'Admissions at ' + c.name + ': how to join, age for each class, documents and common questions.', body);
+}
+
+// ════════ Gallery ════════
+function galleryPage(o) {
+  const c = common(o);
+  const albums = o.albums.slice();
+  if (o.photos && o.photos.length) albums.push({ title: 'Our campus', date: '', cls: '', photos: o.photos.slice(0, 12) });
+  const data = JSON.stringify(albums.map(a => ({ t: a.title, p: a.photos }))).replace(/</g, '\\u003c');
+  const body = pageHead(o, 'Gallery', 'Moments from school life — events, classes and celebrations.')
+    + '<section><div class="wrap">' + (albums.length ? '<div class="albums">' + albums.map((a, i) => '<button class="album" onclick="lbOpen(' + i + ',0)">'
+      + '<div class="cv"><img src="' + esc(a.photos[0]) + '" alt="' + esc(a.title) + '" loading="lazy">' + (a.photos.length > 1 ? '<span>📷 ' + a.photos.length + '</span>' : '') + '</div>'
+      + '<div class="bd"><h3>' + esc(a.title) + '</h3><time>' + esc([a.cls, a.date ? niceDate(a.date) : ''].filter(Boolean).join(' · ')) + '</time></div></button>').join('') + '</div>'
+      : '<div class="empty">Photos coming soon.</div>') + '</div></section>'
+    + '<div class="lb" id="lb" onclick="if(event.target===this)lbClose()"><button class="x" onclick="lbClose()" aria-label="Close">×</button>'
+    + '<button class="pv" onclick="lbGo(-1)" aria-label="Previous">‹</button><img id="lbi" alt=""><div class="cap" id="lbc"></div>'
+    + '<button class="nx" onclick="lbGo(1)" aria-label="Next">›</button></div>'
+    + '<script>var AL=' + data + ',la=0,lp=0;function lbShow(){var a=AL[la];document.getElementById("lbi").src=a.p[lp];document.getElementById("lbc").textContent=a.t+"  ·  "+(lp+1)+" / "+a.p.length;}'
+    + 'function lbOpen(a,p){la=a;lp=p;lbShow();document.getElementById("lb").classList.add("on");}function lbClose(){document.getElementById("lb").classList.remove("on");}'
+    + 'function lbGo(d){var n=AL[la].p.length;lp=(lp+d+n)%n;lbShow();}document.addEventListener("keydown",function(e){if(!document.getElementById("lb").classList.contains("on"))return;'
+    + 'if(e.key==="Escape")lbClose();if(e.key==="ArrowRight")lbGo(1);if(e.key==="ArrowLeft")lbGo(-1);});</script>'
+    + ctaBlock(c, false, o);
+  return layout(o, 'gallery', 'Gallery — ' + c.name, 'Photos of school life at ' + c.name + '.', body);
+}
+
 // ════════ CBSE Mandatory Public Disclosure (Appendix IX format) ════════
 const MPD_DOCS = [
   ['affiliation', 'Copies of affiliation / upgradation letter and recent extension of affiliation, if any'],
@@ -426,6 +492,8 @@ function mpdPage(o) {
 
 function render(o) {
   if (o.page === 'mandatory-disclosure' && o.cbse) return mpdPage(o);
+  if (o.page === 'admissions' && o.adm) return admissionsPage(o);
+  if (o.page === 'gallery' && o.showGallery) return galleryPage(o);
   if (o.page === 'facilities') return facilitiesPage(o);
   if (o.page === 'notices') return noticesPage(o);
   if (o.page === 'achievements') return achievementsPage(o);
