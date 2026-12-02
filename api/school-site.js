@@ -15,6 +15,8 @@
 //   POST { token, action: 'photo_upload', data_url }   → { ok, url }   (kept in social-posts/<sid>/site/)
 //   POST { token, action: 'photo_pick', url }          → { ok, url }   (a copy of a post photo, so it is never auto-deleted)
 //   POST { token, action: 'ai_academics', facts }      → { ok, intro, approach[{title,text}], assessment, beyond[] }  (Academics page draft)
+//   POST { token, action: 'ta_list' }                  → { ok, items:[{en, ta}], done, total }   (Tamil version of the school's text)
+//   POST { token, action: 'ta_make', redo? }           → same, after AI translated the missing lines (redo: all lines)
 //   POST { token, action: 'doc_url', ext }              → { ok, upload_url, public_url }  (CBSE disclosure PDFs, sent straight to storage)
 //
 // Admissions page + Gallery page (Dec 2026): school_sites.admissions, school_sites.show_gallery (step-site-pages.sql).
@@ -26,6 +28,8 @@
 
 const crypto = require('crypto');
 const R = require('./_site-render');
+const TA = require('./_site-ta');
+const EDITOR_MODEL = process.env.DAILY_EDITOR_MODEL || 'claude-opus-5-5';   // the strongest model writes the Tamil
 
 const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const BUCKET = 'social-posts';
@@ -69,6 +73,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/\bta(_on)?\b/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Tamil version is not set up yet. Please run step-site-tamil.sql in Supabase once.');
     if (/downloads|video_url/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('Downloads and the school video are not set up yet. Please run step-site-downloads.sql in Supabase once.');
     if (/academics/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Academics page is not set up yet. Please run step-site-academics.sql in Supabase once.');
     if (/admissions|show_gallery/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Admissions and Gallery pages are not set up yet. Please run step-site-pages.sql in Supabase once.');
@@ -104,7 +109,7 @@ async function schoolLogo(sid) {
 async function latestPosts(sid, n) {
   try {
     const rows = (await sb('GET', 'social_posts?school_id=eq.' + encodeURIComponent(sid) + '&status=eq.posted&photos_removed=is.false'
-      + '&class_name=neq.' + encodeURIComponent('Birthday Wishes') + '&select=id,title,caption_en,photos,posted_at,class_name,note&order=posted_at.desc&limit=' + (n || 9))) || [];
+      + '&class_name=neq.' + encodeURIComponent('Birthday Wishes') + '&select=id,title,caption_en,caption_ta,photos,posted_at,class_name,note&order=posted_at.desc&limit=' + (n || 9))) || [];
     return rows.filter(p => !/^birthday:/.test(p.note || '') && (p.photos || []).some(u => okUrl(u, postPhotoBase(sid))));
   } catch (e) { return []; }
 }
@@ -160,11 +165,11 @@ async function latestNotices(sid) {
   try {
     const since = new Date(Date.now() - 365 * 86400000).toISOString();
     const rows = (await sb('GET', 'social_posts?school_id=eq.' + encodeURIComponent(sid) + '&class_name=eq.Notices&status=in.(posted,approved)'
-      + '&created_at=gte.' + encodeURIComponent(since) + '&select=id,title,caption_en,photos,note,posted_at,created_at&order=created_at.desc&limit=40')) || [];
+      + '&created_at=gte.' + encodeURIComponent(since) + '&select=id,title,caption_en,caption_ta,photos,note,posted_at,created_at&order=created_at.desc&limit=40')) || [];
     return rows.map(r => {
       const m = String(r.note || '').match(/^notice:(\d{4}-\d{2}-\d{2})/);
       const photo = (r.photos || []).find(u => okUrl(u, postPhotoBase(sid))) || '';
-      return { title: str(r.title, 120), text: str(r.caption_en, 600), date: m ? m[1] : String(r.posted_at || r.created_at || '').slice(0, 10), photo };
+      return { title: str(r.title, 120), text: str(r.caption_en, 600), text_ta: str(r.caption_ta, 900), date: m ? m[1] : String(r.posted_at || r.created_at || '').slice(0, 10), photo };
     }).sort((a, b) => (a.date < b.date ? 1 : -1));
   } catch (e) { return []; }
 }
@@ -346,7 +351,9 @@ module.exports = async (req, res) => {
         wantNotices ? latestNotices(sid) : [], wantTops ? latestToppers(sid) : null, page === 'gallery' ? latestAlbums(sid) : []]);
       const photos = (site.photos || []).filter(u => okUrl(u, sitePhotoBase(sid)) || okUrl(u, postPhotoBase(sid))).slice(0, 24);
       const base = site.domain && cleanDomain(host) === site.domain ? '/' : '/school/' + enc(site.slug || sid) + '/';
-      const pq = preview ? '?preview=' + previewKey(sid) : '';
+      const lang = q.lang === 'ta' && site.ta_on === true ? 'ta' : 'en';
+      const qs = l => { const a = []; if (preview) a.push('preview=' + previewKey(sid)); if (l === 'ta') a.push('lang=ta'); return a.length ? '?' + a.join('&') : ''; };
+      const pq = qs(lang);
       let words = [];
       if (page === 'home') { try { words = ((await sb('GET', 'testimonials?school_id=eq.' + enc(sid) + '&status=eq.approved&consent=is.true&select=parent_name,child_class,body&order=approved_at.desc&limit=6')) || [])
         .map(w => ({ name: str(w.parent_name, 80), cls: str(w.child_class, 40), text: String(w.body || '').slice(0, 800) })); } catch (e) {} }
@@ -361,7 +368,9 @@ module.exports = async (req, res) => {
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
-        canonical: pg => siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '') });
+        lang, taMap: site.ta || {},
+        langLink: site.ta_on === true ? pg => base + (pg === 'home' ? '' : pg) + qs(lang === 'ta' ? 'en' : 'ta') : null,
+        canonical: pg => siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '') + (lang === 'ta' ? '?lang=ta' : '') });
       res.statusCode = 200;
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', preview ? 'no-store' : 'public, s-maxage=600, stale-while-revalidate=86400');
@@ -442,6 +451,12 @@ module.exports = async (req, res) => {
       if ('admissions' in f) patch.admissions = cleanAdmissions(f.admissions);
       if ('academics' in f) patch.academics = cleanAcademics(f.academics);
       if ('downloads' in f) patch.downloads = cleanDownloads(f.downloads, sid);
+      if ('ta_on' in f) patch.ta_on = f.ta_on === true;
+      if ('ta' in f && f.ta && typeof f.ta === 'object') {        // the school's corrections to the Tamil lines
+        const m = Object.assign({}, (site && site.ta) || {});
+        Object.keys(f.ta).slice(0, 800).forEach(k => { const en = str(k, 2500), t = str(f.ta[k], 4000); if (!en) return; if (t) m[en] = t; else delete m[en]; });
+        patch.ta = m;
+      }
       if ('video_url' in f) { const u = str(f.video_url, 300); if (u && !youtubeId(u)) return res.status(400).json({ ok: false, error: 'Please paste a YouTube video link (youtube.com or youtu.be).' }); patch.video_url = u; }
       if ('show_gallery' in f) patch.show_gallery = f.show_gallery !== false;
       if ('published' in f) patch.published = f.published === true;
@@ -494,6 +509,48 @@ module.exports = async (req, res) => {
       if (!out) throw new Error('AI is not available right now.');
       const c = cleanAcademics(Object.assign({}, out, { stages: [] }));
       return res.status(200).json({ ok: true, intro: c.intro, approach: c.approach, assessment: c.assessment, beyond: c.beyond });
+    }
+
+    if (action === 'ta_list' || action === 'ta_make') {
+      const extra = [];
+      try {
+        (await latestPosts(sid, 9)).forEach(p => extra.push(p.title));
+        (await latestNotices(sid)).slice(0, 12).forEach(n => extra.push(n.title));
+        (await latestAlbums(sid)).slice(0, 30).forEach(a => extra.push(a.title));
+      } catch (e) {}
+      const all = TA.collect(site || {}, extra);
+      let map = Object.assign({}, (site && site.ta) || {});
+      if (action === 'ta_make') {
+        const todo = all.filter(s => body.redo === true || !map[s]), t0 = Date.now();
+        const apiKey = process.env.ANTHROPIC_API_KEY;
+        if (todo.length && !apiKey) throw new Error('The AI key is not set.');
+        for (let i = 0; i < todo.length; i += 40) {
+          if (Date.now() - t0 > 200000) break;                  // stay inside the server's time limit — the rest on the next press
+          const batch = todo.slice(i, i + 40);
+          const prompt = 'Translate these lines from a school website in Tamil Nadu into Tamil for parents. Rules: natural, simple everyday Tamil that '
+            + 'a parent in a Tamil Nadu town speaks — not word-by-word translation, not old literary Tamil. Keep names of people, the school\'s name, '
+            + 'board names (CBSE, NCERT, Samacheer), class names like LKG / UKG, numbers, dates, emails, phone numbers and emoji as they are. '
+            + 'Common school words may stay in English where Tamil parents say them in English (for example "smart class", "van"). '
+            + 'Keep line breaks. Reply with JSON only: an array of exactly ' + batch.length + ' strings, in the same order.\n\n' + JSON.stringify(batch);
+          let out = null;
+          for (const m of Array.from(new Set([EDITOR_MODEL, TEXT_MODEL, FALLBACK_MODEL]))) {
+            const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+              body: JSON.stringify({ model: m, max_tokens: 16000, messages: [{ role: 'user', content: prompt }] }) });
+            const raw = await r.text();
+            if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) continue;
+            if (!r.ok) throw new Error('AI could not translate right now (' + r.status + '). Please try again.');
+            try { const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+              out = JSON.parse(reply.slice(reply.indexOf('['), reply.lastIndexOf(']') + 1)); } catch (e) { out = null; }
+            break;
+          }
+          if (!Array.isArray(out) || out.length !== batch.length) throw new Error('AI translation came back incomplete. Please press the button again — finished lines are kept.');
+          batch.forEach((en, k) => { const t = str(out[k], 4000); if (t) map[en] = t; });
+          await sb('PATCH', one, { ta: map, updated_at: new Date().toISOString() });     // keep progress after every batch
+        }
+      }
+      const items = all.map(en => ({ en, ta: map[en] || '' }));
+      return res.status(200).json({ ok: true, items, done: items.filter(x => x.ta).length, total: items.length, ta_on: !!(site && site.ta_on), redo: false });
     }
 
     if (action === 'photo_upload') {

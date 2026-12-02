@@ -119,6 +119,9 @@
     "api/salary-run.js": {
       "maxDuration": 300
     },
+    "api/school-site.js": {
+      "maxDuration": 300
+    },
     "api/substitutes.js": {
       "maxDuration": 120
     }

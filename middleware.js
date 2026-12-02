@@ -19,5 +19,6 @@ export default function middleware(request) {
   const page = url.pathname.slice(1);
   if (page === 'facilities' || page === 'notices' || page === 'achievements' || page === 'mandatory-disclosure' || page === 'admissions' || page === 'gallery' || page === 'careers' || page === 'academics' || page === 'downloads') api.searchParams.set('page', page);
   if (url.searchParams.get('preview')) api.searchParams.set('preview', url.searchParams.get('preview'));
+  if (url.searchParams.get('lang') === 'ta') api.searchParams.set('lang', 'ta');
   return fetch(api, { headers: { 'x-site-host': url.hostname } });
 }

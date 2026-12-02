@@ -2,13 +2,16 @@
 // Home (short previews of every section) + Facilities, Notices and Achievements pages.
 // Everything here is made on the server from data that api/school-site.js loads.
 
+const TA = require('./_site-ta');
+let LANG = 'en', LOCALE = 'en-IN';                      // set by render() for the page being made
+const T = s => LANG === 'ta' ? TA.ui(s) : s;           // for words inside scripts (outside the page text)
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function str(v, max) { return String(v == null ? '' : v).trim().slice(0, max); }
 function digits(v) { return String(v || '').replace(/\D/g, ''); }
 function waNumber(v) { const d = digits(v); return d.length === 10 ? '91' + d : d; }
 function shortText(t, n) { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s\S*$/, '') + '…' : t; }
 function niceDate(iso) {
-  try { return new Date(String(iso).length === 10 ? iso + 'T00:00:00+05:30' : iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; }
+  try { return new Date(String(iso).length === 10 ? iso + 'T00:00:00+05:30' : iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }); } catch (e) { return ''; }
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
@@ -164,6 +167,21 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
 .lb button{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;font-size:28px;width:52px;height:52px;border-radius:50%;cursor:pointer}
 .lb .x{top:16px;right:16px}.lb .pv{left:14px;top:50%}.lb .nx{right:14px;top:50%}
 @media(max-width:760px){.adm2{grid-template-columns:1fr}.steps li{font-size:16px}}
+/* Tamil / English (Dec 2026) */
+a.lng{margin-left:14px;border:1.5px solid #6B1A1A;color:#6B1A1A;border-radius:999px;padding:6px 14px;font-weight:600;font-size:14px;text-decoration:none;white-space:nowrap;background:#fff}
+html[lang=ta] body{font-family:'Mukta','Noto Sans Tamil',sans-serif}
+html[lang=ta] h1,html[lang=ta] h2,html[lang=ta] h3{font-family:'Fraunces','Noto Sans Tamil',serif;line-height:1.3}
+html[lang=ta] nav.top a{font-size:14px}html[lang=ta] nav.top{gap:14px}
+@media(max-width:900px){a.lng{margin-left:8px;padding:5px 11px}}
+html[lang=ta] nav.top a{white-space:nowrap}
+@media(max-width:1240px){
+  html[lang=ta] .menu-btn{display:block}
+  html[lang=ta] nav.top{display:none;position:absolute;top:68px;left:0;right:0;background:var(--s2);flex-direction:column;align-items:stretch;gap:0;padding:8px 20px 16px;border-bottom:1px solid #EADBC6;box-shadow:0 10px 20px rgba(0,0,0,.08);border-radius:0}
+  html[lang=ta] nav.top.open{display:flex}
+  html[lang=ta] nav.top a{padding:11px 0;border-bottom:1px solid #F0E4D3;font-size:16px}
+  html[lang=ta] nav.top a.btn{margin-top:10px;justify-content:center;border:0}
+  html[lang=ta] a.lng{margin-left:8px}
+}
 /* Video + Downloads (Dec 2026) */
 .video{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:#000;box-shadow:0 20px 40px rgba(61,12,12,.18);max-width:900px}
 .video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
@@ -269,6 +287,7 @@ ${preview ? '<div class="pv">👀 Preview — this website is not published yet.
   <nav class="top" onclick="if(event.target.tagName==='A')this.classList.remove('open')">${topNav.map(n => '<a href="' + esc(navLink(n[0])) + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[1] + '</a>').join('')}
     ${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}
     <a class="btn gold sm" href="${esc(c.enquire)}">Enquire</a></nav>
+  ${o.langLink ? '<a class="lng" href="' + esc(o.langLink(page)) + '" lang="' + (LANG === 'ta' ? 'en' : 'ta') + '">' + (LANG === 'ta' ? 'English' : 'தமிழ்') + '</a>' : ''}
 </div></header>
 ${mpdLink && page !== 'mandatory-disclosure' ? '<div class="mpd-bar"><div class="wrap"><span>CBSE</span><a href="' + esc(mpdLink) + '">📄 Mandatory Public Disclosure</a></div></div>' : ''}
 ${body}
@@ -283,8 +302,8 @@ ${preview ? '' : '<script>try{if(!sessionStorage.getItem("ds_v")){sessionStorage
 // ── Section pieces ──
 function noticeItem(n, today) {
   const d = n.date ? new Date(n.date + 'T00:00:00+05:30') : null;
-  const day = d ? d.toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'Asia/Kolkata' }) : '';
-  const mon = d ? d.toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' }) : '';
+  const day = d ? d.toLocaleDateString(LOCALE, { day: 'numeric', timeZone: 'Asia/Kolkata' }) : '';
+  const mon = d ? d.toLocaleDateString(LOCALE, { month: 'short', timeZone: 'Asia/Kolkata' }) : '';
   const up = n.date && n.date >= today;
   return '<article class="note"><div class="dt' + (up ? ' up' : '') + '"><b>' + esc(day) + '</b><span>' + esc(mon) + '</span></div>'
     + '<div><h3>' + esc(n.title || 'Notice') + (up ? '<span class="badge">Coming up</span>' : '') + '</h3>'
@@ -513,10 +532,10 @@ function careersPage(o) {
     + '<h2 style="font-size:28px;margin-top:24px">Open positions</h2>'
     + (open.length ? '<div class="jobs">' + open.map(j => '<div class="job">' + (j.type ? '<span class="tag">' + esc(j.type) + '</span>' : '') + '<h3>' + esc(j.title) + '</h3>'
         + (j.qualification ? '<p><b>Qualification:</b> ' + esc(j.qualification) + '</p>' : '') + (j.details ? '<p>' + esc(j.details) + '</p>' : '')
-        + '<a class="btn gold sm" href="#apply" onclick="document.getElementById(\'ap-post\').value=' + esc(JSON.stringify(j.title)) + '">Apply now</a></div>').join('') + '</div>'
+        + '<a class="btn gold sm" href="#apply" onclick="document.getElementById(\'ap-post\').value=' + esc(JSON.stringify(j.en || j.title)) + '">Apply now</a></div>').join('') + '</div>'
       : '<div class="empty">No open positions right now — you can still send us your details below, and we will contact you when a post opens.</div>')
     + '<form class="apply" id="apply" onsubmit="return apSend(event)"><h2>Apply</h2><div style="color:#6E625A">Fill this in — the school will call you.</div><div class="g">'
-    + '<label class="full">Applying for<select id="ap-post">' + open.map(j => '<option>' + esc(j.title) + '</option>').join('') + '<option value="">Any suitable post</option></select></label>'
+    + '<label class="full">Applying for<select id="ap-post">' + open.map(j => '<option value="' + esc(j.en || j.title) + '">' + esc(j.title) + '</option>').join('') + '<option value="">Any suitable post</option></select></label>'
     + '<label>Your name *<input id="ap-name" required maxlength="80" autocomplete="name"></label>'
     + '<label>Mobile number *<input id="ap-mobile" required inputmode="numeric" maxlength="14" autocomplete="tel"></label>'
     + '<label>Email<input id="ap-email" type="email" maxlength="120" autocomplete="email"></label>'
@@ -533,13 +552,13 @@ function careersPage(o) {
     + 'function apV(i){return(document.getElementById(i).value||"").trim();}'
     + 'async function apCall(b){var r=await fetch("/api/grow-careers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});var d={};try{d=await r.json();}catch(e){}if(!d.ok)throw new Error(d.error||"Something went wrong. Please try again.");return d;}'
     + 'async function apSend(e){e.preventDefault();var er=document.getElementById("ap-err"),bt=document.getElementById("ap-btn");er.textContent="";'
-    + 'var m=apV("ap-mobile").replace(/\\D/g,"");if(m.length<10){er.textContent="Please type a 10-digit mobile number.";return false;}'
-    + 'bt.disabled=true;bt.textContent="Sending…";try{var path="",f=document.getElementById("ap-file").files[0];'
-    + 'if(f){if(f.size>5*1024*1024)throw new Error("The résumé is larger than 5 MB.");var x=(f.name.match(/\\.(pdf|docx?|jpe?g|png)$/i)||[])[1];if(!x)throw new Error("Please attach a PDF, Word file or photo.");'
-    + 'var u=await apCall({action:"resume_url",s:AP_S,ext:x.toLowerCase()});var r=await fetch(u.upload_url,{method:"PUT",headers:{"Content-Type":u.content_type},body:f});if(!r.ok)throw new Error("The résumé could not be uploaded. Please try a smaller file.");path=u.path;}'
+    + 'var m=apV("ap-mobile").replace(/\\D/g,"");if(m.length<10){er.textContent=' + JSON.stringify(T('Please type a 10-digit mobile number.')) + ';return false;}'
+    + 'bt.disabled=true;bt.textContent=' + JSON.stringify(T('Sending…')) + ';try{var path="",f=document.getElementById("ap-file").files[0];'
+    + 'if(f){if(f.size>5*1024*1024)throw new Error(' + JSON.stringify(T('The résumé is larger than 5 MB.')) + ');var x=(f.name.match(/\\.(pdf|docx?|jpe?g|png)$/i)||[])[1];if(!x)throw new Error(' + JSON.stringify(T('Please attach a PDF, Word file or photo.')) + ');'
+    + 'var u=await apCall({action:"resume_url",s:AP_S,ext:x.toLowerCase()});var r=await fetch(u.upload_url,{method:"PUT",headers:{"Content-Type":u.content_type},body:f});if(!r.ok)throw new Error(' + JSON.stringify(T('The résumé could not be uploaded. Please try a smaller file.')) + ');path=u.path;}'
     + 'await apCall({action:"apply",s:AP_S,website:apV("ap-web"),entry:{opening:apV("ap-post"),name:apV("ap-name"),mobile:m,email:apV("ap-email"),qualification:apV("ap-qual"),experience:apV("ap-exp"),subjects:apV("ap-subj"),message:apV("ap-msg"),resume_path:path}});'
-    + 'document.getElementById("apply").innerHTML="<div class=\\"ok\\">✅ Thank you! Your application has reached the school. They will call you if your profile suits.</div>";}'
-    + 'catch(x){er.textContent=x.message;bt.disabled=false;bt.textContent="Send application";}return false;}</script>';
+    + 'document.getElementById("apply").innerHTML=' + JSON.stringify('<div class="ok">' + T('✅ Thank you! Your application has reached the school. They will call you if your profile suits.') + '</div>') + ';}'
+    + 'catch(x){er.textContent=x.message;bt.disabled=false;bt.textContent=' + JSON.stringify(T('Send application')) + ';}return false;}</script>';
   return layout(o, 'careers', 'Join our team — ' + c.name, 'Teaching jobs at ' + c.name + '. See open positions and apply online.', body);
 }
 
@@ -568,7 +587,7 @@ function mpdPage(o) {
       return '<tr><td class="n">' + (i + 1) + '</td><td>' + val(x.year) + '</td><td>' + val(x.registered) + '</td><td>' + val(x.passed) + '</td><td>' + val(pct) + '</td><td>' + val(x.remarks) + '</td></tr>'; }))
     : '<p class="na">Not applicable' + (cls ? ' — the school does not have Class ' + cls + ' board students yet.' : '.') + '</p>';
   const body = pageHead(o, 'Mandatory Public Disclosure', 'As per CBSE Affiliation Bye-Laws — Appendix IX')
-    + '<section class="mpd"><div class="wrap"><div class="tools"><button class="btn sm" style="border:1.5px solid #6B1A1A;color:#6B1A1A;background:#fff" onclick="window.print()">🖨 Print / Save as PDF</button></div>'
+    + '<!--notr--><section class="mpd"><div class="wrap"><div class="tools"><button class="btn sm" style="border:1.5px solid #6B1A1A;color:#6B1A1A;background:#fff" onclick="window.print()">🖨 Print / Save as PDF</button></div>'
     + '<h2>A. General information</h2>' + t(['S.No.', 'Information', 'Details'], [
       r(1, 'Name of the school', val(c.name)), r(2, 'Affiliation No. (if applicable)', val(g.affiliation_no)), r(3, 'School code (if applicable)', val(g.school_code)),
       r(4, 'Complete address with PIN code', val(g.address || c.address)), r(5, 'Principal name', val(g.principal || o.site.principal_name)),
@@ -590,11 +609,34 @@ function mpdPage(o) {
       r(5, 'No. of girls toilets', val(inf.girls)), r(6, 'No. of boys toilets', val(inf.boys)),
       r(7, 'Link of YouTube video of the inspection of school covering the infrastructure of the school',
         (inf.youtube || o.video) ? (u => '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u) + '</a>')(inf.youtube || 'https://youtu.be/' + o.video) : val(''))])
-    + '</div></section>';
+    + '</div></section><!--/notr-->';
   return layout(o, 'mandatory-disclosure', 'Mandatory Public Disclosure — ' + c.name, 'CBSE Mandatory Public Disclosure (Appendix IX) of ' + c.name + '.', body);
 }
 
+// Tamil version: the school's own text is swapped for its saved translations, the page is made, then the fixed words are translated
 function render(o) {
+  if (o.lang !== 'ta') { LANG = 'en'; LOCALE = 'en-IN'; return renderPage(o); }
+  const tc = TA.contentFn(o.taMap), A = x => Array.isArray(x) ? x : [];
+  const site = Object.assign({}, o.site);
+  ['tagline', 'board', 'classes', 'timings', 'principal_msg', 'vision', 'mission'].forEach(k => { site[k] = tc(site[k]); });
+  site.highlights = A(site.highlights).map(tc);
+  if (site.about_ta) { site.about_en = site.about_ta; site.about_ta = ''; }
+  const card = x => Object.assign({}, x, { title: tc(x.title), text: tc(x.text) });
+  const p = Object.assign({}, o, { site, facilities: A(o.facilities).map(card), achievements: A(o.achievements).map(card),
+    posts: A(o.posts).map(x => Object.assign({}, x, { title: tc(x.title), caption_en: x.caption_ta || tc(x.caption_en) })),
+    notices: A(o.notices).map(x => Object.assign({}, x, { title: tc(x.title), text: x.text_ta || tc(x.text) })),
+    albums: A(o.albums).map(x => Object.assign({}, x, { title: tc(x.title) })) });
+  if (o.adm) p.adm = Object.assign({}, o.adm, { intro: tc(o.adm.intro), steps: o.adm.steps.map(tc), docs: o.adm.docs.map(tc),
+    ages: o.adm.ages.map(x => ({ cls: tc(x.cls), age: tc(x.age) })), faqs: o.adm.faqs.map(x => ({ q: tc(x.q), a: tc(x.a) })) });
+  if (o.acad) p.acad = Object.assign({}, o.acad, { intro: tc(o.acad.intro), assessment: tc(o.acad.assessment), beyond: o.acad.beyond.map(tc),
+    approach: o.acad.approach.map(x => ({ title: tc(x.title), text: tc(x.text) })), stages: o.acad.stages.map(x => ({ name: tc(x.name), classes: tc(x.classes), subjects: tc(x.subjects) })) });
+  if (o.careers) p.careers = Object.assign({}, o.careers, { intro: tc(o.careers.intro), openings: o.careers.openings.map(x => Object.assign({}, x, { en: x.title, title: tc(x.title), qualification: tc(x.qualification), details: tc(x.details) })) });
+  if (o.downloads) p.downloads = Object.assign({}, o.downloads, { items: o.downloads.items.map(x => Object.assign({}, x, { title: tc(x.title), note: tc(x.note) })) });
+  LANG = 'ta'; LOCALE = 'ta-IN';
+  try { return TA.translateHtml(renderPage(p)).replace('<html lang="en">', '<html lang="ta">'); }
+  finally { LANG = 'en'; LOCALE = 'en-IN'; }
+}
+function renderPage(o) {
   if (o.page === 'mandatory-disclosure' && o.cbse) return mpdPage(o);
   if (o.page === 'admissions' && o.adm) return admissionsPage(o);
   if (o.page === 'gallery' && o.showGallery) return galleryPage(o);
