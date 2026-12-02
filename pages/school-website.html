@@ -61,7 +61,13 @@ textarea.form-control{font-family:inherit}
 <script src="../js/config.js"></script>
 <script src="../js/sidebar.js"></script>
 <script>
-let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null, adm = null;
+let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null, adm = null, ac = null;
+// Academics page (Dec 2026)
+const AC_STAGES = [{ name: 'Pre-primary', classes: 'Pre-KG to UKG', subjects: 'English, Tamil, Numbers, General Knowledge, Rhymes & stories, Drawing & colouring' },
+  { name: 'Primary', classes: 'Class 1 to 5', subjects: 'English, Tamil, Hindi, Maths, EVS / Science, Social Studies, Computer' },
+  { name: 'Middle', classes: 'Class 6 to 8', subjects: 'English, Tamil, Hindi, Maths, Science, Social Science, Computer' }];
+const AC_WAYS = ['AI-assisted classes', 'Activity-based learning', 'Spoken English', 'Hindi from LKG', 'Smart classrooms', 'Reading & writing practice', 'Regular parent updates'];
+const AC_BEYOND = ['Yoga', 'Dance', 'Music', 'Drawing & art', 'Sports', 'Karate', 'Silambam', 'Abacus', 'Chess', 'Annual Day', 'Field trips'];
 // Admissions page (Dec 2026) — a ready start the school changes
 const ADM_STEPS = ['Fill the enquiry form on this website, or call / WhatsApp the school office', 'Visit the school with your child and meet the principal',
   'A short, friendly interaction with your child (no written test for KG)', 'Fill the admission form and submit the documents', 'Pay the admission fee — your child is ready to join!'];
@@ -131,6 +137,7 @@ function render() {
     + '<div class="lbl" style="margin-top:14px">Other achievements (competitions, sports, awards…)</div><div id="achs"></div>'
     + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="addAch()">+ Add an achievement</button></div>'
 
+    + acCard()
     + admCard()
     + cbseCard()
     + '<div class="card mb-3"><div class="card-title">📍 Contact</div><div class="w-grid">'
@@ -159,7 +166,61 @@ function render() {
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
     + '<span class="help" id="saved-note"></span></div>';
-  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs(); renderFaqs();
+  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs(); renderFaqs(); drawAc();
+}
+function acCard() {
+  return '<div class="card mb-3"><div class="card-title">📚 Academics page</div>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:500"><input type="checkbox" id="ac-on"' + (ac.on ? ' checked' : '') + ' onchange="document.getElementById(\'ac-box\').style.display=this.checked?\'\':\'none\'"> '
+    + 'Show an <b>Academics</b> page — how you teach, subjects for each stage, and activities</label>'
+    + '<div id="ac-box" style="' + (ac.on ? '' : 'display:none') + '">'
+    + '<div class="help" style="margin:6px 0">Curriculum and classes come from <b>About the school</b> above. Write what is special about your teaching, then press <b>✨ Write for me</b>.</div>'
+    + field('ac-notes', 'How does your school teach? (for the AI — a few words)', '', 'e.g. AI classes on the projector, Hindi from LKG, spoken English period every day, activity-based maths for KG, handwriting practice', 'full', 'ta')
+    + '<div style="margin-top:8px"><button class="btn btn-primary btn-sm" onclick="acWrite()">✨ Write for me</button></div>'
+    + field('ac-intro', 'A few lines about how you teach', ac.intro, '', 'full', 'ta')
+    + '<div class="lbl" style="margin-top:12px">How we teach (4 to 6 points)</div><div id="ac-ways"></div>'
+    + '<div class="chips">' + AC_WAYS.map(t => '<button type="button" onclick="acAdd(\'' + t + '\')">+ ' + t + '</button>').join('') + '<button type="button" onclick="acAdd(\'\')">+ Other</button></div>'
+    + '<div class="lbl" style="margin-top:14px">What children learn — subjects, separated by commas</div><div id="ac-stages"></div>'
+    + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="acStage()">+ Add a stage</button>'
+    + field('ac-assess', 'How you check progress (optional)', ac.assessment, 'e.g. Class tests every week, term exams, report cards and updates in the parent app.', 'full', 'ta')
+    + field('ac-beyond', 'Beyond the classroom — activities, separated by commas', ac.beyond.join(', '), 'Yoga, Dance, Drawing, Sports', 'full')
+    + '<div class="chips">' + AC_BEYOND.map(t => '<button type="button" onclick="acBeyond(\'' + t + '\')">+ ' + t + '</button>').join('') + '</div>'
+    + '</div></div>';
+}
+function drawAc() {
+  const w = document.getElementById('ac-ways'), st = document.getElementById('ac-stages'); if (!w) return;
+  w.innerHTML = ac.approach.map((x, i) => '<div class="row-ed" style="grid-template-columns:1fr 2fr auto"><input class="form-control" data-acw="' + i + '" data-k="title" value="' + esc(x.title) + '" placeholder="e.g. Spoken English">'
+    + '<input class="form-control" data-acw="' + i + '" data-k="text" value="' + esc(x.text) + '" placeholder="One line about it">'
+    + '<button class="btn btn-secondary btn-sm" onclick="acDrop(\'approach\',' + i + ')">✕</button></div>').join('') || '<div class="help">No points yet — tap a suggestion below, or press ✨ Write for me.</div>';
+  st.innerHTML = ac.stages.map((x, i) => '<div class="row-ed" style="grid-template-columns:150px 150px 1fr auto"><input class="form-control" data-acs="' + i + '" data-k="name" value="' + esc(x.name) + '" placeholder="Stage">'
+    + '<input class="form-control" data-acs="' + i + '" data-k="classes" value="' + esc(x.classes) + '" placeholder="Classes">'
+    + '<input class="form-control" data-acs="' + i + '" data-k="subjects" value="' + esc(x.subjects) + '" placeholder="Subjects, separated by commas">'
+    + '<button class="btn btn-secondary btn-sm" onclick="acDrop(\'stages\',' + i + ')">✕</button></div>').join('');
+}
+function acGrab() {
+  document.querySelectorAll('[data-acw]').forEach(el => { const x = ac.approach[+el.dataset.acw]; if (x) x[el.dataset.k] = el.value; });
+  document.querySelectorAll('[data-acs]').forEach(el => { const x = ac.stages[+el.dataset.acs]; if (x) x[el.dataset.k] = el.value; });
+}
+function acAdd(t) { acGrab(); if (ac.approach.length >= 8) return showToast('Up to 8 points.', 'error'); ac.approach.push({ title: t, text: '' }); drawAc(); }
+function acStage() { acGrab(); if (ac.stages.length >= 5) return showToast('Up to 5 stages.', 'error'); ac.stages.push({ name: '', classes: '', subjects: '' }); drawAc(); }
+function acDrop(k, i) { acGrab(); ac[k].splice(i, 1); drawAc(); }
+function acBeyond(t) { const el = document.getElementById('ac-beyond'); const l = el.value.split(',').map(x => x.trim()).filter(Boolean); if (l.indexOf(t) === -1) l.push(t); el.value = l.join(', '); }
+async function acWrite() {
+  try {
+    showLoading('Writing… (about 20 seconds)');
+    const d = await api('ai_academics', { facts: { board: v('f-board'), classes: v('f-classes'), notes: v('ac-notes'), beyond: v('ac-beyond') } });
+    hideLoading(); acGrab();
+    document.getElementById('ac-intro').value = d.intro || '';
+    if (d.assessment && !v('ac-assess').trim()) document.getElementById('ac-assess').value = d.assessment;
+    if (d.approach && d.approach.length) ac.approach = d.approach;
+    if (d.beyond && d.beyond.length && !v('ac-beyond').trim()) document.getElementById('ac-beyond').value = d.beyond.join(', ');
+    drawAc(); showToast('Written — read it, change anything, then press Save.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function acData() {
+  acGrab();
+  return { on: document.getElementById('ac-on').checked, intro: v('ac-intro'), assessment: v('ac-assess'),
+    approach: ac.approach.filter(x => (x.title || '').trim()), stages: ac.stages.filter(x => (x.name || '').trim() && (x.subjects || '').trim()),
+    beyond: v('ac-beyond').split(',').map(x => x.trim()).filter(Boolean) };
 }
 function admCard() {
   return '<div class="card mb-3"><div class="card-title">🎓 Admissions page & 🖼 Gallery</div>'
@@ -359,7 +420,7 @@ function formData() {
     timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain'),
     principal_name: v('f-pname'), principal_role: v('f-prole'), principal_msg: v('f-pmsg'), principal_photo: pPhoto, vision: v('f-vision'), mission: v('f-mission'),
     facilities: (grab('fac'), facs.filter(x => (x.title || '').trim())), achievements: (grab('ach'), achs.filter(x => (x.title || '').trim())),
-    cbse: cbData(), admissions: admData(), show_gallery: document.getElementById('f-gallery').checked,
+    cbse: cbData(), admissions: admData(), academics: acData(), show_gallery: document.getElementById('f-gallery').checked,
     show_notices: document.getElementById('f-notices').checked, show_toppers: document.getElementById('f-toppers').checked, show_parent: document.getElementById('f-parent').checked };
 }
 async function save(extra) {
@@ -388,6 +449,9 @@ function publish(on) {
     achs = (Array.isArray(site.achievements) ? site.achievements : []).map(x => Object.assign({}, x));
     pPhoto = site.principal_photo || '';
     cb = Object.assign({ on: false, docs: {} }, site.cbse || {}); cb.docs = Object.assign({}, cb.docs || {});
+    const K = site.academics || {};
+    ac = { on: K.on === true, intro: K.intro || '', assessment: K.assessment || '', beyond: (K.beyond || []).slice(),
+      approach: (K.approach || []).map(x => Object.assign({}, x)), stages: (K.stages && K.stages.length ? K.stages : AC_STAGES).map(x => Object.assign({}, x)) };
     const A = site.admissions || {};
     adm = { on: A.on === true, year: A.year || '', intro: A.intro || '', steps: (A.steps && A.steps.length ? A.steps : ADM_STEPS).slice(),
       docs: (A.docs && A.docs.length ? A.docs : ADM_DOCS).slice(), ages: (A.ages || []).slice(), faqs: (A.faqs || []).map(f => Object.assign({}, f)) };

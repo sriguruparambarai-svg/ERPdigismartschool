@@ -12,7 +12,7 @@ function niceDate(iso) {
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
-const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery', careers: 'Join our team' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery', careers: 'Join our team', academics: 'Academics' };
 
 const CSS = `
 :root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
@@ -164,6 +164,18 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
 .lb button{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;font-size:28px;width:52px;height:52px;border-radius:50%;cursor:pointer}
 .lb .x{top:16px;right:16px}.lb .pv{left:14px;top:50%}.lb .nx{right:14px;top:50%}
 @media(max-width:760px){.adm2{grid-template-columns:1fr}.steps li{font-size:16px}}
+/* Academics (Dec 2026) */
+.ways{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:10px}
+.way{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:20px 22px;border-top:4px solid #C9A84C}
+.way h3{margin:0 0 6px;font-size:18px}.way p{margin:0;color:#5C534B;font-size:15px}
+.stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:10px}
+.stage{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:20px 22px}
+.stage h3{margin:0;font-size:20px;color:#6B1A1A}.stage small{color:#8A7F76;font-size:14px}
+.stage ul{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-wrap:wrap;gap:6px}
+.stage li{background:#F6E7C8;color:#4A3F38;border-radius:999px;padding:4px 12px;font-size:14px}
+.beyond{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}.beyond span{background:#fff;border:1px solid #EADBC6;border-radius:999px;padding:8px 16px;font-size:16px}
+.facts2{display:flex;flex-wrap:wrap;gap:14px;margin:6px 0 10px}.facts2 div{background:#fff;border:1px solid #EFE3D2;border-radius:14px;padding:12px 18px}
+.facts2 small{display:block;color:#8A7F76;font-size:13px}.facts2 b{font-size:18px;color:#6B1A1A}
 /* Careers (Dec 2026) */
 .jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:10px}
 .job{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;gap:8px}
@@ -219,10 +231,12 @@ function yearsLine(est) {
 function layout(o, page, title, desc, body) {
   const { site, logo, preview, link, canonical, hero } = o;
   const c = common(o);
-  const nav = [['home', 'Home'], site.about_en && ['about', 'About'], o.facilities.length && ['facilities', 'Facilities'],
+  const nav = [['home', 'Home'], site.about_en && ['about', 'About'], o.acad && ['academics', 'Academics'], o.facilities.length && ['facilities', 'Facilities'],
     o.adm && ['admissions', 'Admissions'], o.showNotices && ['notices', 'Notices'], o.showAchievements && ['achievements', 'Achievements'],
     o.showGallery && ['gallery', 'Gallery'], ['contact', 'Contact']].filter(Boolean);
   const mpdLink = o.cbse ? link('mandatory-disclosure') : '';
+  // With many pages the top menu would not fit: About and Contact (parts of the home page) then stay in the footer only
+  const topNav = nav.length > 7 ? nav.filter(n => n[0] !== 'about' && n[0] !== 'contact') : nav;
   const navLink = k => k === 'about' || k === 'contact' ? link('home') + '#' + k : link(k);
   const ld = { '@context': 'https://schema.org', '@type': 'School', name: c.name, url: canonical(''), description: desc,
     telephone: c.phone || undefined, image: hero || logo || undefined, logo: logo || undefined,
@@ -246,7 +260,7 @@ ${preview ? '<div class="pv">👀 Preview — this website is not published yet.
 <header><div class="wrap">
   <a class="brand" href="${esc(link('home'))}">${logo ? '<img src="' + esc(logo) + '" alt="">' : ''}<b>${esc(c.name)}</b></a>
   <button class="menu-btn" aria-label="Menu" onclick="document.querySelector('nav.top').classList.toggle('open')">☰</button>
-  <nav class="top" onclick="if(event.target.tagName==='A')this.classList.remove('open')">${nav.map(n => '<a href="' + esc(navLink(n[0])) + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[1] + '</a>').join('')}
+  <nav class="top" onclick="if(event.target.tagName==='A')this.classList.remove('open')">${topNav.map(n => '<a href="' + esc(navLink(n[0])) + '"' + (n[0] === page ? ' class="on"' : '') + '>' + n[1] + '</a>').join('')}
     ${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}
     <a class="btn gold sm" href="${esc(c.enquire)}">Enquire</a></nav>
 </div></header>
@@ -451,6 +465,23 @@ function galleryPage(o) {
   return layout(o, 'gallery', 'Gallery — ' + c.name, 'Photos of school life at ' + c.name + '.', body);
 }
 
+// ════════ Academics ════════
+function academicsPage(o) {
+  const c = common(o), a = o.acad, s = o.site;
+  const facts = [s.board && ['Curriculum', s.board], (s.classes || o.school.classes) && ['Classes', s.classes || o.school.classes]].filter(Boolean);
+  const body = pageHead(o, 'Academics', 'How we teach, what children learn, and how we share progress with parents.')
+    + '<section><div class="wrap">'
+    + (facts.length ? '<div class="facts2">' + facts.map(f => '<div><small>' + f[0] + '</small><b>' + esc(f[1]) + '</b></div>').join('') + '</div>' : '')
+    + (a.intro ? '<div style="font-size:18px;max-width:800px;color:#4A3F38">' + para(a.intro) + '</div>' : '')
+    + (a.approach.length ? '<h2 style="font-size:28px;margin-top:34px">How we teach</h2><div class="ways">' + a.approach.map(x => '<div class="way"><h3>' + esc(x.title) + '</h3>' + (x.text ? '<p>' + esc(x.text) + '</p>' : '') + '</div>').join('') + '</div>' : '')
+    + (a.stages.length ? '<h2 style="font-size:28px;margin-top:44px">What children learn</h2><div class="stages">' + a.stages.map(x => '<div class="stage"><h3>' + esc(x.name) + '</h3>'
+        + (x.classes ? '<small>' + esc(x.classes) + '</small>' : '') + '<ul>' + x.subjects.split(/\s*[,\n]\s*/).filter(Boolean).map(t => '<li>' + esc(t) + '</li>').join('') + '</ul></div>').join('') + '</div>' : '')
+    + (a.assessment ? '<h2 style="font-size:28px;margin-top:44px">How we check progress</h2><div style="font-size:17px;max-width:800px;color:#4A3F38">' + para(a.assessment) + '</div>' : '')
+    + (a.beyond.length ? '<h2 style="font-size:28px;margin-top:44px">Beyond the classroom</h2><div class="beyond">' + a.beyond.map(x => '<span>' + esc(x) + '</span>').join('') + '</div>' : '')
+    + '</div></section>' + ctaBlock(c, false, o);
+  return layout(o, 'academics', 'Academics — ' + c.name, 'How ' + c.name + ' teaches' + (s.board ? ' (' + s.board + ')' : '') + ': teaching approach, subjects and activities.', body);
+}
+
 // ════════ Careers — "Join our team" ════════
 function careersPage(o) {
   const c = common(o), k = o.careers, open = k.openings.filter(x => x.open);
@@ -546,6 +577,7 @@ function render(o) {
   if (o.page === 'admissions' && o.adm) return admissionsPage(o);
   if (o.page === 'gallery' && o.showGallery) return galleryPage(o);
   if (o.page === 'careers' && o.careers) return careersPage(o);
+  if (o.page === 'academics' && o.acad) return academicsPage(o);
   if (o.page === 'facilities') return facilitiesPage(o);
   if (o.page === 'notices') return noticesPage(o);
   if (o.page === 'achievements') return achievementsPage(o);

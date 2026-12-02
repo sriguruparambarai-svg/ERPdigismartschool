@@ -14,6 +14,7 @@
 //   POST { token, action: 'ai_write', facts }          → { ok, tagline, about_en, about_ta, highlights[] }
 //   POST { token, action: 'photo_upload', data_url }   → { ok, url }   (kept in social-posts/<sid>/site/)
 //   POST { token, action: 'photo_pick', url }          → { ok, url }   (a copy of a post photo, so it is never auto-deleted)
+//   POST { token, action: 'ai_academics', facts }      → { ok, intro, approach[{title,text}], assessment, beyond[] }  (Academics page draft)
 //   POST { token, action: 'doc_url', ext }              → { ok, upload_url, public_url }  (CBSE disclosure PDFs, sent straight to storage)
 //
 // Admissions page + Gallery page (Dec 2026): school_sites.admissions, school_sites.show_gallery (step-site-pages.sql).
@@ -68,6 +69,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/academics/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Academics page is not set up yet. Please run step-site-academics.sql in Supabase once.');
     if (/admissions|show_gallery/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Admissions and Gallery pages are not set up yet. Please run step-site-pages.sql in Supabase once.');
     if (/\bcbse\b/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The CBSE disclosure is not set up yet. Please run step-site-cbse.sql in Supabase once.');
     if (/principal_|vision|mission|facilities|achievements|show_notices|show_toppers|show_parent/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The new website sections are not set up yet. Please run step-school-website-2.sql in Supabase once.');
@@ -119,6 +121,14 @@ async function latestAlbums(sid) {
         date: String(p.posted_at || '').slice(0, 10), photos: (p.photos || []).filter(u => okUrl(u, postPhotoBase(sid))).slice(0, 12) }))
       .filter(a => a.photos.length).slice(0, 60);
   } catch (e) { return []; }
+}
+function cleanAcademics(a) {
+  a = a && typeof a === 'object' ? a : {};
+  const arr = (l, n) => Array.isArray(l) ? l.slice(0, n) : [];
+  return { on: a.on === true, intro: str(a.intro, 800), assessment: str(a.assessment, 1000),
+    approach: arr(a.approach, 8).map(x => ({ title: str(x && x.title, 60), text: str(x && x.text, 300) })).filter(x => x.title),
+    stages: arr(a.stages, 5).map(x => ({ name: str(x && x.name, 40), classes: str(x && x.classes, 40), subjects: str(x && x.subjects, 300) })).filter(x => x.name && x.subjects),
+    beyond: arr(a.beyond, 16).map(x => str(x, 40)).filter(Boolean) };
 }
 function cleanCareers(c) {          // the same shape api/grow-careers.js saves
   c = c && typeof c === 'object' ? c : {};
@@ -299,7 +309,7 @@ module.exports = async (req, res) => {
         const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements'],
           site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : [],
           site.admissions && site.admissions.on === true ? ['admissions'] : [], site.show_gallery !== false ? ['gallery'] : [],
-          site.careers && site.careers.on === true ? ['careers'] : []);
+          site.careers && site.careers.on === true ? ['careers'] : [], site.academics && site.academics.on === true ? ['academics'] : []);
         res.setHeader('Content-Type', 'application/xml');
         return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
           + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
@@ -310,6 +320,8 @@ module.exports = async (req, res) => {
       const adm = site.admissions && site.admissions.on === true ? cleanAdmissions(site.admissions) : null;
       const showGallery = site.show_gallery !== false;
       const careers = site.careers && site.careers.on === true ? cleanCareers(site.careers) : null;
+      const acad = site.academics && site.academics.on === true ? cleanAcademics(site.academics) : null;
+      if (q.page === 'academics' && !acad) return notFound(res, 'This page is not available.');
       if ((q.page === 'admissions' && !adm) || (q.page === 'gallery' && !showGallery) || (q.page === 'careers' && !careers)) return notFound(res, 'This page is not available.');
       const page = R.PAGES[q.page] ? String(q.page) : 'home';
       const school = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
@@ -331,7 +343,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
-        words, cbse, adm, showGallery, albums, careers,
+        words, cbse, adm, showGallery, albums, careers, acad,
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
@@ -414,6 +426,7 @@ module.exports = async (req, res) => {
       if ('achievements' in f) patch.achievements = cleanList(f.achievements, sid, 30, true);
       if ('cbse' in f) patch.cbse = cleanCbse(f.cbse, sid);
       if ('admissions' in f) patch.admissions = cleanAdmissions(f.admissions);
+      if ('academics' in f) patch.academics = cleanAcademics(f.academics);
       if ('show_gallery' in f) patch.show_gallery = f.show_gallery !== false;
       if ('published' in f) patch.published = f.published === true;
       if ('slug' in f) {
@@ -436,6 +449,35 @@ module.exports = async (req, res) => {
       const facts = { school_name: school.name, town: str(f.town || school.city, 80), curriculum: str(f.board, 80), classes: str(f.classes, 80),
         established: str(f.established, 20), what_the_school_wants_to_say: str(f.notes, 800) };
       return res.status(200).json(Object.assign({ ok: true }, await aiWrite(facts)));
+    }
+
+    if (action === 'ai_academics') {
+      const f = body.facts || {};
+      const apiKey = process.env.ANTHROPIC_API_KEY;
+      if (!apiKey) throw new Error('The AI key is not set.');
+      const facts = { school_name: school.name, curriculum: str(f.board, 80), classes: str(f.classes, 80),
+        how_the_school_teaches: str(f.notes, 1000), activities: str(f.beyond, 300) };
+      const prompt = 'Write the Academics page of a small Indian school\'s website. Facts (use ONLY these — invent no methods, tools, awards, '
+        + 'numbers or activities that are not listed):\n' + JSON.stringify(facts, null, 1) + '\n\nRules: warm, simple English a parent in a Tamil Nadu town '
+        + 'understands; no "best", no comparing with other schools, no fees. Reply with JSON only: {"intro": 2 short sentences about how the school teaches, '
+        + '"approach": 4 to 6 items [{"title": 2 to 4 words, "text": one sentence under 22 words}] taken from the facts, '
+        + '"assessment": 2 short sentences on how children\'s progress is checked and shared with parents (regular class tests, term exams, report cards — '
+        + 'keep it general), "beyond": the activities from the facts as short names (empty list if none given)}';
+      let out = null;
+      for (const m of Array.from(new Set([TEXT_MODEL, FALLBACK_MODEL]))) {
+        const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({ model: m, max_tokens: 2000, messages: [{ role: 'user', content: prompt }] }) });
+        const raw = await r.text();
+        if (r.status === 404 || (r.status === 400 && /model/i.test(raw))) continue;
+        if (!r.ok) throw new Error('AI could not write right now (' + r.status + '). Please try again.');
+        try { const reply = (JSON.parse(raw).content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+          out = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)); } catch (e) { throw new Error('AI wrote something unreadable. Please press Write again.'); }
+        break;
+      }
+      if (!out) throw new Error('AI is not available right now.');
+      const c = cleanAcademics(Object.assign({}, out, { stages: [] }));
+      return res.status(200).json({ ok: true, intro: c.intro, approach: c.approach, assessment: c.assessment, beyond: c.beyond });
     }
 
     if (action === 'photo_upload') {
