@@ -14,6 +14,10 @@
 //   POST { token, action: 'ai_write', facts }          → { ok, tagline, about_en, about_ta, highlights[] }
 //   POST { token, action: 'photo_upload', data_url }   → { ok, url }   (kept in social-posts/<sid>/site/)
 //   POST { token, action: 'photo_pick', url }          → { ok, url }   (a copy of a post photo, so it is never auto-deleted)
+//   POST { token, action: 'doc_url', ext }              → { ok, upload_url, public_url }  (CBSE disclosure PDFs, sent straight to storage)
+//
+// CBSE Mandatory Public Disclosure (Dec 2026): school_sites.cbse (step-site-cbse.sql). When switched on, the website gets a
+// "Mandatory Public Disclosure" button on every page and the page /mandatory-disclosure in CBSE's Appendix IX format.
 //
 // Table: school_sites (step-school-website.sql)
 
@@ -62,6 +66,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/\bcbse\b/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The CBSE disclosure is not set up yet. Please run step-site-cbse.sql in Supabase once.');
     if (/principal_|vision|mission|facilities|achievements|show_notices|show_toppers|show_parent/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The new website sections are not set up yet. Please run step-school-website-2.sql in Supabase once.');
     if (/duplicate key/i.test(msg) && /domain/.test(msg)) throw new Error('That web address is already used by another school.');
     if (/duplicate key/i.test(msg) && /slug/.test(msg)) throw new Error('That short name is already taken. Please choose another.');
@@ -156,6 +161,22 @@ function cleanList(list, sid, max, withDate) {
   }).filter(x => x.title).slice(0, max);
 }
 
+// ── CBSE Mandatory Public Disclosure (Appendix IX) ──
+const CBSE_DOCS = ['affiliation', 'registration', 'noc', 'rte', 'building', 'fire', 'self_cert', 'water', 'fee', 'calendar', 'smc', 'pta', 'results3'];
+function cleanCbse(c, sid) {
+  c = c && typeof c === 'object' ? c : {};
+  const pick = (o, keys, max) => { const r = {}; o = o && typeof o === 'object' ? o : {}; keys.forEach(k => { r[k] = str(o[k], max); }); return r; };
+  const docs = {}; const d = c.docs && typeof c.docs === 'object' ? c.docs : {};
+  CBSE_DOCS.forEach(k => { if (okUrl(d[k], sitePhotoBase(sid))) docs[k] = d[k]; });
+  const rows = l => (Array.isArray(l) ? l : []).map(r => pick(r, ['year', 'registered', 'passed', 'remarks'], 60)).filter(r => r.year).slice(0, 5);
+  const infra = pick(c.infra, ['campus', 'classrooms', 'labs', 'internet', 'girls', 'boys', 'youtube'], 300);
+  if (infra.youtube && !/^https:\/\/[^\s"'<>]+$/.test(infra.youtube)) infra.youtube = '';
+  return { on: c.on === true,
+    general: pick(c.general, ['affiliation_no', 'school_code', 'address', 'principal', 'principal_qual', 'email', 'phone'], 300),
+    docs, results: { x: rows(c.results && c.results.x), xii: rows(c.results && c.results.xii) },
+    staff: pick(c.staff, ['total', 'pgt', 'tgt', 'prt', 'ratio', 'special_educator', 'counsellor'], 300), infra };
+}
+
 // ════════ The website ════════
 function notFound(res, msg) {
   res.statusCode = 404;
@@ -244,12 +265,15 @@ module.exports = async (req, res) => {
       const achievements = cleanList(site.achievements, sid, 30, true).sort((a, b) => (a.date < b.date ? 1 : -1));
       const showNotices = site.show_notices !== false, showToppers = site.show_toppers !== false;
       if (q.sitemap) {
-        const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements']);
+        const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements'],
+          site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : []);
         res.setHeader('Content-Type', 'application/xml');
         return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
           + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
             + String(site.updated_at || new Date().toISOString()).slice(0, 10) + '</lastmod></url>').join('') + '</urlset>');
       }
+      const cbse = site.cbse && site.cbse.on === true ? cleanCbse(site.cbse, sid) : null;
+      if (q.page === 'mandatory-disclosure' && !cbse) return notFound(res, 'This page is not available.');
       const page = R.PAGES[q.page] ? String(q.page) : 'home';
       const school = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
       const wantNotices = showNotices && (page === 'home' || page === 'notices');
@@ -270,7 +294,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
-        words,
+        words, cbse,
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
@@ -351,6 +375,7 @@ module.exports = async (req, res) => {
       if ('principal_photo' in f) patch.principal_photo = okUrl(f.principal_photo, sitePhotoBase(sid)) ? f.principal_photo : '';
       if ('facilities' in f) patch.facilities = cleanList(f.facilities, sid, 12, false);
       if ('achievements' in f) patch.achievements = cleanList(f.achievements, sid, 30, true);
+      if ('cbse' in f) patch.cbse = cleanCbse(f.cbse, sid);
       if ('published' in f) patch.published = f.published === true;
       if ('slug' in f) {
         const s = slugOf(f.slug);
@@ -393,6 +418,20 @@ module.exports = async (req, res) => {
       const to = sid + '/site/' + crypto.randomUUID() + '.' + ext;
       await copyFile(from, to);
       return res.status(200).json({ ok: true, url: sitePhotoBase(sid) + to.slice(sid.length + 6) });
+    }
+
+    if (action === 'doc_url') {           // a PDF / photo for the CBSE disclosure — the browser uploads it straight to storage
+      const ext = { pdf: 'pdf', jpg: 'jpg', jpeg: 'jpg', png: 'png' }[String(body.ext || '').toLowerCase()];
+      if (!ext) return res.status(400).json({ ok: false, error: 'Please choose a PDF or a photo (JPG / PNG).' });
+      const path = sid + '/site/docs/' + crypto.randomUUID() + '.' + ext;
+      const key = getServiceKey();
+      const r = await fetch(SUPABASE_URL + '/storage/v1/object/upload/sign/' + BUCKET + '/' + path, {
+        method: 'POST', headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}' });
+      const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) {}
+      const signed = d && (d.url || d.signedURL);
+      if (!r.ok || !signed) return res.status(500).json({ ok: false, error: 'Could not prepare the upload: ' + t.slice(0, 160) });
+      return res.status(200).json({ ok: true, upload_url: SUPABASE_URL + '/storage/v1' + signed, public_url: sitePhotoBase(sid) + path.slice(sid.length + 6),
+        content_type: ext === 'pdf' ? 'application/pdf' : 'image/' + (ext === 'jpg' ? 'jpeg' : ext) });
     }
 
     return res.status(400).json({ ok: false, error: 'Unknown action.' });

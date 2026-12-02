@@ -61,7 +61,13 @@ textarea.form-control{font-family:inherit}
 <script src="../js/config.js"></script>
 <script src="../js/sidebar.js"></script>
 <script>
-let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '';
+let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null;
+// CBSE Mandatory Public Disclosure (Dec 2026) — Appendix IX
+const CB_DOCS = [['affiliation','Affiliation / upgradation letter and recent extension'],['registration','Society / trust / company registration certificate'],
+  ['noc','NOC from the State Govt. (if applicable)'],['rte','RTE recognition certificate and renewal (if applicable)'],['building','Building safety certificate (National Building Code)'],
+  ['fire','Fire safety certificate'],['self_cert','Self certification submitted for affiliation'],['water','Water, health and sanitation certificates'],
+  ['fee','Fee structure of the school'],['calendar','Annual academic calendar'],['smc','List of School Management Committee (SMC)'],
+  ['pta','List of PTA members'],['results3','Last three years\' board exam results (if applicable)']];
 const FAC_IDEAS = ['Smart classrooms','Library','Science lab','Computer lab','Playground','School van','CCTV safety','RO drinking water','Activity room','Hindi from LKG'];
 function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -119,6 +125,7 @@ function render() {
     + '<div class="lbl" style="margin-top:14px">Other achievements (competitions, sports, awards…)</div><div id="achs"></div>'
     + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="addAch()">+ Add an achievement</button></div>'
 
+    + cbseCard()
     + '<div class="card mb-3"><div class="card-title">📍 Contact</div><div class="w-grid">'
     + field('f-phone', 'Phone', s.phone, '') + field('f-wa', 'WhatsApp number', s.whatsapp, 'office WhatsApp, 10 digits')
     + field('f-addr', 'Address', s.address, 'Door no, street, village, town, PIN', 'full') + field('f-time', 'School timings', s.timings, 'e.g. Mon–Sat, 8:30 AM – 3:30 PM')
@@ -145,7 +152,79 @@ function render() {
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
     + '<span class="help" id="saved-note"></span></div>';
-  renderPhotos(); renderFacs(); renderAchs();
+  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs();
+}
+function cbseCard() {
+  const g = cb.general || {}, st = cb.staff || {}, inf = cb.infra || {};
+  const f = (k, label, val, ph, cls) => field('cb-' + k, label, val || '', ph, cls);
+  return '<div class="card mb-3"><div class="card-title">📄 CBSE Mandatory Public Disclosure</div>'
+    + '<label class="tick" style="display:block;margin:6px 0;font-weight:500"><input type="checkbox" id="cb-on"' + (cb.on ? ' checked' : '') + ' onchange="document.getElementById(\'cb-box\').style.display=this.checked?\'\':\'none\'"> '
+    + 'This is a <b>CBSE-affiliated</b> school — show the <b>Mandatory Public Disclosure</b> (CBSE\'s Appendix IX) on the website</label>'
+    + '<div class="help">When on, every page of the website gets a <b>📄 Mandatory Public Disclosure</b> button, as CBSE requires, opening a page in CBSE\'s format. '
+    + 'Leave anything that does not apply empty — it shows "Not applicable".</div>'
+    + '<div id="cb-box" style="' + (cb.on ? '' : 'display:none') + '">'
+    + '<div class="lbl" style="margin-top:14px;font-size:14px;color:var(--maroon)">A. General information</div><div class="w-grid">'
+    + f('aff', 'Affiliation No.', g.affiliation_no, 'e.g. 1930XXX') + f('code', 'School code', g.school_code, 'e.g. 55XXX')
+    + f('addr', 'Complete address with PIN code', g.address || site.address, '', 'full') + f('pname', 'Principal name', g.principal || site.principal_name, '')
+    + f('pqual', 'Principal qualification', g.principal_qual, 'e.g. M.Sc., B.Ed.') + f('email', 'School email', g.email || site.email, '') + f('phone', 'Contact (landline / mobile)', g.phone || site.phone, '') + '</div>'
+    + '<div class="lbl" style="margin-top:16px;font-size:14px;color:var(--maroon)">B & C. Documents (PDF or photo — self-attested copies)</div>'
+    + '<div class="help">The fee structure appears <b>only here</b>, as the PDF you upload — nowhere else on the website.</div>'
+    + '<table class="dns" id="cb-docs"></table>'
+    + '<div class="lbl" style="margin-top:16px;font-size:14px;color:var(--maroon)">C. Board results (only if the school has Class X / XII)</div>'
+    + '<div class="help">One line per year: year, registered, passed, remarks — e.g. <code>2025, 42, 41, 1 compartment</code>. The pass % is worked out by itself.</div>'
+    + '<div class="w-grid">' + field('cb-rx', 'Class X', resText(cb.results && cb.results.x), '2025, 42, 41, ', '', 'ta') + field('cb-rxii', 'Class XII', resText(cb.results && cb.results.xii), '', '', 'ta') + '</div>'
+    + '<div class="lbl" style="margin-top:16px;font-size:14px;color:var(--maroon)">D. Teaching staff</div><div class="w-grid">'
+    + f('total', 'Total no. of teachers', st.total, '') + f('ratio', 'Teachers : section ratio', st.ratio, 'e.g. 1.5 : 1')
+    + f('pgt', 'PGT', st.pgt, '0 if none') + f('tgt', 'TGT', st.tgt, '') + f('prt', 'PRT', st.prt, '')
+    + f('sped', 'Special educator (name, qualification)', st.special_educator, '', 'full') + f('couns', 'Counsellor & wellness teacher (name, qualification)', st.counsellor, '', 'full') + '</div>'
+    + '<div class="lbl" style="margin-top:16px;font-size:14px;color:var(--maroon)">E. Infrastructure</div><div class="w-grid">'
+    + f('campus', 'Total campus area (sq. m)', inf.campus, '') + f('internet', 'Internet facility (Yes / No)', inf.internet, 'Yes')
+    + f('rooms', 'No. and size of classrooms (sq. m)', inf.classrooms, 'e.g. 12 rooms, 46 sq. m each', 'full')
+    + f('labs', 'No. and size of labs incl. computer lab (sq. m)', inf.labs, 'e.g. Computer lab 60 sq. m', 'full')
+    + f('girls', 'No. of girls\' toilets', inf.girls, '') + f('boys', 'No. of boys\' toilets', inf.boys, '')
+    + f('yt', 'YouTube video of the school infrastructure (link)', inf.youtube, 'https://youtu.be/…', 'full') + '</div>'
+    + '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-secondary btn-sm" onclick="copySaras()">📋 Copy all links (for the CBSE SARAS portal)</button></div>'
+    + '</div></div>';
+}
+function resText(rows) { return (rows || []).map(r => [r.year, r.registered, r.passed, r.remarks].map(x => x || '').join(', ').replace(/(, )+$/, '')).join('\n'); }
+function resRows(t) { return String(t || '').split('\n').map(l => l.split(',').map(x => x.trim())).filter(a => a[0])
+  .map(a => ({ year: a[0], registered: a[1] || '', passed: a[2] || '', remarks: a.slice(3).join(', ') })); }
+function renderCbDocs() {
+  const t = document.getElementById('cb-docs'); if (!t) return;
+  cb.docs = cb.docs || {};
+  t.innerHTML = '<tr><th>Document</th><th style="width:240px">File</th></tr>' + CB_DOCS.map(d => '<tr><td>' + esc(d[1]) + '</td><td>'
+    + (cb.docs[d[0]] ? '<a href="' + esc(cb.docs[d[0]]) + '" target="_blank" rel="noopener">✅ View</a> &nbsp;<button class="btn btn-secondary btn-sm" onclick="dropDoc(\'' + d[0] + '\')">Remove</button> ' : '')
+    + '<label class="btn btn-secondary btn-sm" style="cursor:pointer">' + (cb.docs[d[0]] ? 'Replace' : '⬆ Upload')
+    + '<input type="file" accept="application/pdf,image/jpeg,image/png" hidden onchange="upDoc(\'' + d[0] + '\',this.files)"></label></td></tr>').join('');
+}
+async function upDoc(k, files) {
+  const file = files && files[0]; if (!file) return;
+  const ext = (file.name.match(/\.(pdf|jpe?g|png)$/i) || [])[1];
+  if (!ext) return showToast('Please choose a PDF or a JPG / PNG photo.', 'error');
+  if (file.size > 20 * 1024 * 1024) return showToast('The file is larger than 20 MB. Please make it smaller.', 'error');
+  try {
+    showLoading('Uploading…');
+    const u = await api('doc_url', { ext });
+    const r = await fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': u.content_type, 'x-upsert': 'true' }, body: file });
+    if (!r.ok) throw new Error('Upload failed (' + r.status + '). ' + (await r.text()).slice(0, 120));
+    cb.docs[k] = u.public_url; hideLoading(); renderCbDocs(); showToast('Uploaded — press Save.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function dropDoc(k) { delete cb.docs[k]; renderCbDocs(); }
+function cbData() {
+  const g = id => v('cb-' + id);
+  return { on: document.getElementById('cb-on').checked, docs: cb.docs || {},
+    general: { affiliation_no: g('aff'), school_code: g('code'), address: g('addr'), principal: g('pname'), principal_qual: g('pqual'), email: g('email'), phone: g('phone') },
+    results: { x: resRows(g('rx')), xii: resRows(g('rxii')) },
+    staff: { total: g('total'), pgt: g('pgt'), tgt: g('tgt'), prt: g('prt'), ratio: g('ratio'), special_educator: g('sped'), counsellor: g('couns') },
+    infra: { campus: g('campus'), classrooms: g('rooms'), labs: g('labs'), internet: g('internet'), girls: g('girls'), boys: g('boys'), youtube: g('yt') } };
+}
+function copySaras() {
+  const base = info.live_url.replace(/\/$/, '');
+  const page = base + (/\/school\//.test(base) ? '/' : '/') + 'mandatory-disclosure';
+  const lines = ['Mandatory Public Disclosure page: ' + page, ''].concat(CB_DOCS.map(d => d[1] + ': ' + ((cb.docs || {})[d[0]] || 'Not applicable')));
+  const yt = v('cb-yt'); if (yt) lines.push('YouTube video of the school infrastructure: ' + yt);
+  navigator.clipboard.writeText(lines.join('\n')).then(() => showToast('Copied — paste it next to the SARAS portal form.', 'success'), () => showToast('Could not copy.', 'error'));
 }
 function renderPhotos() {
   const c = document.getElementById('chosen');
@@ -238,6 +317,7 @@ function formData() {
     timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain'),
     principal_name: v('f-pname'), principal_role: v('f-prole'), principal_msg: v('f-pmsg'), principal_photo: pPhoto, vision: v('f-vision'), mission: v('f-mission'),
     facilities: (grab('fac'), facs.filter(x => (x.title || '').trim())), achievements: (grab('ach'), achs.filter(x => (x.title || '').trim())),
+    cbse: cbData(),
     show_notices: document.getElementById('f-notices').checked, show_toppers: document.getElementById('f-toppers').checked, show_parent: document.getElementById('f-parent').checked };
 }
 async function save(extra) {
@@ -265,6 +345,7 @@ function publish(on) {
     facs = (Array.isArray(site.facilities) ? site.facilities : []).map(x => Object.assign({}, x));
     achs = (Array.isArray(site.achievements) ? site.achievements : []).map(x => Object.assign({}, x));
     pPhoto = site.principal_photo || '';
+    cb = Object.assign({ on: false, docs: {} }, site.cbse || {}); cb.docs = Object.assign({}, cb.docs || {});
     render();
   } catch (e) {
     document.getElementById('w-body').innerHTML = '<div class="card"><div class="help" style="color:#A32D2D">' + esc(e.message) + '</div></div>';

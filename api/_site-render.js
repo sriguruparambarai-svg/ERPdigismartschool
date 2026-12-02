@@ -12,7 +12,7 @@ function niceDate(iso) {
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
-const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure' };
 
 const CSS = `
 :root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
@@ -140,7 +140,23 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
   .msg{grid-template-columns:1fr;padding:24px;gap:20px}.msg .ph{width:150px}
   .vm{grid-template-columns:1fr}
   .note{flex-wrap:wrap}.note img{width:100%;height:auto;aspect-ratio:16/9;flex-basis:100%;margin-left:0}
-}`;
+}
+/* CBSE Mandatory Public Disclosure (Dec 2026) */
+.mpd-bar{background:#F6E7C8;border-bottom:1px solid #E5CF9F;font-size:14px}
+.mpd-bar .wrap{display:flex;justify-content:center;align-items:center;gap:10px;padding:8px 20px;flex-wrap:wrap}
+.mpd-bar a{color:#6B1A1A;font-weight:700;text-decoration:none;border:2px solid #6B1A1A;border-radius:999px;padding:4px 14px;background:#fff}
+.mpd h2{font-size:22px;margin:34px 0 10px}
+.mpd table{width:100%;border-collapse:collapse;background:#fff;font-size:15px}
+.mpd th,.mpd td{border:1px solid #DCCDB8;padding:9px 11px;text-align:left;vertical-align:top}
+.mpd th{background:#F3E7D3;font-size:13px;text-transform:uppercase;letter-spacing:.02em}
+.mpd td.n{width:56px;text-align:center;color:#6E625A}
+.mpd .na{color:#9B8F85}
+.mpd .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media(max-width:640px){.mpd table{font-size:13px}.mpd th,.mpd td{padding:7px 8px}.mpd td.n{width:34px}}
+.mpd .note{background:#FFF8EC;border:1px solid #EADBC6;border-radius:10px;padding:12px 14px;font-size:13px;margin-top:10px;color:#5C534B}
+.mpd .tools{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+@media print{header,footer,.float,.mpd-bar,.mpd .tools,.crumb,.pv{display:none!important}.phead{padding:10px 0!important;background:none!important;color:#000!important}.mpd th{background:#eee!important}}
+`;
 
 // ── Pieces shared by every page ──
 function common(o) {
@@ -170,6 +186,7 @@ function layout(o, page, title, desc, body) {
   const c = common(o);
   const nav = [['home', 'Home'], site.about_en && ['about', 'About'], o.facilities.length && ['facilities', 'Facilities'],
     o.showNotices && ['notices', 'Notices'], o.showAchievements && ['achievements', 'Achievements'], ['contact', 'Contact']].filter(Boolean);
+  const mpdLink = o.cbse ? link('mandatory-disclosure') : '';
   const navLink = k => k === 'about' || k === 'contact' ? link('home') + '#' + k : link(k);
   const ld = { '@context': 'https://schema.org', '@type': 'School', name: c.name, url: canonical(''), description: desc,
     telephone: c.phone || undefined, image: hero || logo || undefined, logo: logo || undefined,
@@ -197,9 +214,10 @@ ${preview ? '<div class="pv">👀 Preview — this website is not published yet.
     ${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}
     <a class="btn gold sm" href="${esc(c.enquire)}">Enquire</a></nav>
 </div></header>
+${mpdLink && page !== 'mandatory-disclosure' ? '<div class="mpd-bar"><div class="wrap"><span>CBSE</span><a href="' + esc(mpdLink) + '">📄 Mandatory Public Disclosure</a></div></div>' : ''}
 ${body}
 <footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(c.name)}</span>
-  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
+  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${mpdLink ? '<a href="' + esc(mpdLink) + '">Mandatory Public Disclosure</a>' : ''}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
   <span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
 ${preview ? '' : '<script>try{if(!sessionStorage.getItem("ds_v")){sessionStorage.setItem("ds_v","1");fetch("/api/school-site",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"visit",s:' + JSON.stringify(String(o.sid)).replace(/</g, '\\u003c') + '}),keepalive:true}).catch(function(){})}}catch(e){}</script>'}
 <div class="float">${c.wa ? '<a class="w" href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${c.phone ? '<a class="c" href="tel:' + esc(digits(c.phone)) + '" aria-label="Call">📞</a>' : ''}</div>
@@ -355,7 +373,59 @@ function achievementsPage(o) {
   return layout(o, 'achievements', 'Achievements — ' + c.name, 'Achievements and class toppers of ' + c.name + '.', body);
 }
 
+// ════════ CBSE Mandatory Public Disclosure (Appendix IX format) ════════
+const MPD_DOCS = [
+  ['affiliation', 'Copies of affiliation / upgradation letter and recent extension of affiliation, if any'],
+  ['registration', 'Copies of societies / trust / company registration / renewal certificate, as applicable'],
+  ['noc', 'Copy of No Objection Certificate (NOC) issued, if applicable, by the State Govt. / UT'],
+  ['rte', 'Copies of recognition certificate under RTE Act, 2009, and its renewal if applicable'],
+  ['building', 'Copy of valid building safety certificate as per the National Building Code'],
+  ['fire', 'Copy of valid fire safety certificate issued by the competent authority'],
+  ['self_cert', 'Copy of the self certification submitted by the school for affiliation / upgradation / extension of affiliation'],
+  ['water', 'Copies of valid water, health and sanitation certificates']];
+const MPD_INFO = [['fee', 'Fee structure of the school'], ['calendar', 'Annual academic calendar'],
+  ['smc', 'List of School Management Committee (SMC)'], ['pta', 'List of Parents Teachers Association (PTA) members'],
+  ['results3', 'Last three-year result of the board examination as per applicability']];
+function mpdPage(o) {
+  const c = common(o), m = o.cbse, g = m.general || {}, st = m.staff || {}, inf = m.infra || {};
+  const val = v => v ? esc(v) : '<span class="na">—</span>';
+  const doc = u => u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">View document</a>' : '<span class="na">Not applicable / to be uploaded</span>';
+  const t = (head, rows) => '<div class="tw"><table><tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr>' + rows.join('') + '</table></div>';
+  const r = (i, a, b) => '<tr><td class="n">' + i + '</td><td>' + a + '</td><td>' + b + '</td></tr>';
+  const res = (rows, cls) => rows.length ? t(['S.No.', 'Year', 'No. of registered students', 'No. of students passed', 'Pass percentage', 'Remarks'],
+    rows.map((x, i) => { const a = parseFloat(x.registered), b = parseFloat(x.passed);
+      const pct = a > 0 && b >= 0 ? (Math.round(b / a * 1000) / 10) + '%' : '';
+      return '<tr><td class="n">' + (i + 1) + '</td><td>' + val(x.year) + '</td><td>' + val(x.registered) + '</td><td>' + val(x.passed) + '</td><td>' + val(pct) + '</td><td>' + val(x.remarks) + '</td></tr>'; }))
+    : '<p class="na">Not applicable' + (cls ? ' — the school does not have Class ' + cls + ' board students yet.' : '.') + '</p>';
+  const body = pageHead(o, 'Mandatory Public Disclosure', 'As per CBSE Affiliation Bye-Laws — Appendix IX')
+    + '<section class="mpd"><div class="wrap"><div class="tools"><button class="btn sm" style="border:1.5px solid #6B1A1A;color:#6B1A1A;background:#fff" onclick="window.print()">🖨 Print / Save as PDF</button></div>'
+    + '<h2>A. General information</h2>' + t(['S.No.', 'Information', 'Details'], [
+      r(1, 'Name of the school', val(c.name)), r(2, 'Affiliation No. (if applicable)', val(g.affiliation_no)), r(3, 'School code (if applicable)', val(g.school_code)),
+      r(4, 'Complete address with PIN code', val(g.address || c.address)), r(5, 'Principal name', val(g.principal || o.site.principal_name)),
+      r(6, 'Principal qualification', val(g.principal_qual)), r(7, 'School email ID', val(g.email || o.site.email)), r(8, 'Contact details (landline / mobile)', val(g.phone || c.phone))])
+    + '<h2>B. Documents and information</h2>' + t(['S.No.', 'Documents / information', 'Link'], MPD_DOCS.map((d, i) => r(i + 1, d[1], doc(m.docs[d[0]]))))
+    + '<div class="note">Note: the school has uploaded self-attested copies of the above documents, signed by the Chairman / Manager / Secretary and the Principal. '
+    + 'If it is noticed at a later stage that the uploaded documents are not genuine, the school shall be liable for action as per norms.</div>'
+    + '<h2>C. Result and academics</h2>' + t(['S.No.', 'Documents / information', 'Link'], MPD_INFO.map((d, i) => r(i + 1, d[1], doc(m.docs[d[0]]))))
+    + '<h3 style="margin:22px 0 8px">Result — Class X</h3>' + res(m.results.x, 'X')
+    + '<h3 style="margin:22px 0 8px">Result — Class XII</h3>' + res(m.results.xii, 'XII')
+    + '<h2>D. Staff (teaching)</h2>' + t(['S.No.', 'Information', 'Details'], [
+      r(1, 'Principal', val(g.principal || o.site.principal_name)), r(2, 'Total no. of teachers', val(st.total)),
+      r('', '&nbsp;&nbsp;• PGT', val(st.pgt)), r('', '&nbsp;&nbsp;• TGT', val(st.tgt)), r('', '&nbsp;&nbsp;• PRT', val(st.prt)),
+      r(3, 'Teachers section ratio', val(st.ratio)), r(4, 'Details of special educator', val(st.special_educator)),
+      r(5, 'Details of counsellor and wellness teacher', val(st.counsellor))])
+    + '<h2>E. School infrastructure</h2>' + t(['S.No.', 'Information', 'Details'], [
+      r(1, 'Total campus area of the school (in sq. mtr)', val(inf.campus)), r(2, 'No. and size of the class rooms (in sq. mtr)', val(inf.classrooms)),
+      r(3, 'No. and size of laboratories including computer labs (in sq. mtr)', val(inf.labs)), r(4, 'Internet facility (Y / N)', val(inf.internet)),
+      r(5, 'No. of girls toilets', val(inf.girls)), r(6, 'No. of boys toilets', val(inf.boys)),
+      r(7, 'Link of YouTube video of the inspection of school covering the infrastructure of the school',
+        inf.youtube ? '<a href="' + esc(inf.youtube) + '" target="_blank" rel="noopener">' + esc(inf.youtube) + '</a>' : val(''))])
+    + '</div></section>';
+  return layout(o, 'mandatory-disclosure', 'Mandatory Public Disclosure — ' + c.name, 'CBSE Mandatory Public Disclosure (Appendix IX) of ' + c.name + '.', body);
+}
+
 function render(o) {
+  if (o.page === 'mandatory-disclosure' && o.cbse) return mpdPage(o);
   if (o.page === 'facilities') return facilitiesPage(o);
   if (o.page === 'notices') return noticesPage(o);
   if (o.page === 'achievements') return achievementsPage(o);
