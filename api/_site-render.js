@@ -12,7 +12,7 @@ function niceDate(iso) {
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
-const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery', careers: 'Join our team', academics: 'Academics' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery', careers: 'Join our team', academics: 'Academics', downloads: 'Downloads' };
 
 const CSS = `
 :root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
@@ -164,6 +164,12 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
 .lb button{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;font-size:28px;width:52px;height:52px;border-radius:50%;cursor:pointer}
 .lb .x{top:16px;right:16px}.lb .pv{left:14px;top:50%}.lb .nx{right:14px;top:50%}
 @media(max-width:760px){.adm2{grid-template-columns:1fr}.steps li{font-size:16px}}
+/* Video + Downloads (Dec 2026) */
+.video{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;background:#000;box-shadow:0 20px 40px rgba(61,12,12,.18);max-width:900px}
+.video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.dl{display:flex;flex-direction:column;gap:10px;max-width:820px}
+.dl a{display:flex;gap:16px;align-items:center;background:#fff;border:1px solid #EFE3D2;border-radius:14px;padding:14px 18px;text-decoration:none;color:inherit}
+.dl a:hover{border-color:#C9A84C}.dl .ic{font-size:26px}.dl b{display:block;font-size:17px}.dl small{color:#8A7F76;font-size:14px}.dl .go{margin-left:auto;color:#6B1A1A;font-weight:600;white-space:nowrap}
 /* Academics (Dec 2026) */
 .ways{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;margin-top:10px}
 .way{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:20px 22px;border-top:4px solid #C9A84C}
@@ -267,7 +273,7 @@ ${preview ? '<div class="pv">👀 Preview — this website is not published yet.
 ${mpdLink && page !== 'mandatory-disclosure' ? '<div class="mpd-bar"><div class="wrap"><span>CBSE</span><a href="' + esc(mpdLink) + '">📄 Mandatory Public Disclosure</a></div></div>' : ''}
 ${body}
 <footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(c.name)}</span>
-  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.careers ? '<a href="' + esc(link('careers')) + '">Join our team</a>' : ''}${mpdLink ? '<a href="' + esc(mpdLink) + '">Mandatory Public Disclosure</a>' : ''}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
+  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.downloads ? '<a href="' + esc(link('downloads')) + '">Downloads</a>' : ''}${o.careers ? '<a href="' + esc(link('careers')) + '">Join our team</a>' : ''}${mpdLink ? '<a href="' + esc(mpdLink) + '">Mandatory Public Disclosure</a>' : ''}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
   <span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
 ${preview ? '' : '<script>try{if(!sessionStorage.getItem("ds_v")){sessionStorage.setItem("ds_v","1");fetch("/api/school-site",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"visit",s:' + JSON.stringify(String(o.sid)).replace(/</g, '\\u003c') + '}),keepalive:true}).catch(function(){})}}catch(e){}</script>'}
 <div class="float">${c.wa ? '<a class="w" href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${c.phone ? '<a class="c" href="tel:' + esc(digits(c.phone)) + '" aria-label="Call">📞</a>' : ''}</div>
@@ -338,6 +344,10 @@ ${site.about_en ? `<section id="about"><div class="wrap about">
     ${site.about_ta ? '<div class="ta">' + para(site.about_ta) + '</div>' : ''}
     ${hl.length ? '<ul class="hl">' + hl.map(h => '<li>' + esc(h) + '</li>').join('') + '</ul>' : ''}</div>
   ${photos[1] || hero ? '<div class="pic"><img src="' + esc(photos[1] || hero) + '" alt="' + esc(c.name) + '" loading="lazy"></div>' : ''}
+</div></section>` : ''}
+
+${o.video ? `<section id="video"><div class="wrap"><div class="eyebrow">Take a tour</div><h2>See our school</h2>
+  <div class="video"><iframe loading="lazy" title="${esc(c.name)} video" src="https://www.youtube-nocookie.com/embed/${esc(o.video)}?rel=0" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe></div>
 </div></section>` : ''}
 
 ${hasMsg ? `<section class="band"><div class="wrap">
@@ -438,6 +448,7 @@ function admissionsPage(o) {
       + '</div>' : '')
     + (a.faqs.length ? '<h2 style="font-size:28px;margin-top:44px">Questions parents ask</h2><div class="faq">'
       + a.faqs.map(f => '<details><summary>' + esc(f.q) + '</summary><p>' + esc(f.a).replace(/\n/g, '<br>') + '</p></details>').join('') + '</div>' : '')
+    + (o.downloads ? '<p style="margin-top:30px;font-size:17px">📥 Admission form, book list and more: <a href="' + esc(o.link('downloads')) + '">Downloads</a></p>' : '')
     + '</div></section>' + ctaBlock(c, false, o);
   return layout(o, 'admissions', 'Admissions' + (a.year ? ' ' + a.year : '') + ' — ' + c.name,
     'Admissions at ' + c.name + ': how to join, age for each class, documents and common questions.', body);
@@ -463,6 +474,17 @@ function galleryPage(o) {
     + 'if(e.key==="Escape")lbClose();if(e.key==="ArrowRight")lbGo(1);if(e.key==="ArrowLeft")lbGo(-1);});</script>'
     + ctaBlock(c, false, o);
   return layout(o, 'gallery', 'Gallery — ' + c.name, 'Photos of school life at ' + c.name + '.', body);
+}
+
+// ════════ Downloads ════════
+function downloadsPage(o) {
+  const c = common(o);
+  const icon = u => /\.pdf$/i.test(u) ? '📄' : '🖼';
+  const body = pageHead(o, 'Downloads', 'Forms, lists and information for parents.')
+    + '<section><div class="wrap"><div class="dl">' + o.downloads.items.map(x => '<a href="' + esc(x.url) + '" target="_blank" rel="noopener"><span class="ic">' + icon(x.url) + '</span>'
+      + '<span><b>' + esc(x.title) + '</b>' + (x.note ? '<small>' + esc(x.note) + '</small>' : '') + '</span><span class="go">Open ↗</span></a>').join('') + '</div></div></section>'
+    + ctaBlock(c, false, o);
+  return layout(o, 'downloads', 'Downloads — ' + c.name, 'Forms, book list, uniform details and holiday list from ' + c.name + '.', body);
 }
 
 // ════════ Academics ════════
@@ -567,7 +589,7 @@ function mpdPage(o) {
       r(3, 'No. and size of laboratories including computer labs (in sq. mtr)', val(inf.labs)), r(4, 'Internet facility (Y / N)', val(inf.internet)),
       r(5, 'No. of girls toilets', val(inf.girls)), r(6, 'No. of boys toilets', val(inf.boys)),
       r(7, 'Link of YouTube video of the inspection of school covering the infrastructure of the school',
-        inf.youtube ? '<a href="' + esc(inf.youtube) + '" target="_blank" rel="noopener">' + esc(inf.youtube) + '</a>' : val(''))])
+        (inf.youtube || o.video) ? (u => '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u) + '</a>')(inf.youtube || 'https://youtu.be/' + o.video) : val(''))])
     + '</div></section>';
   return layout(o, 'mandatory-disclosure', 'Mandatory Public Disclosure — ' + c.name, 'CBSE Mandatory Public Disclosure (Appendix IX) of ' + c.name + '.', body);
 }
@@ -578,6 +600,7 @@ function render(o) {
   if (o.page === 'gallery' && o.showGallery) return galleryPage(o);
   if (o.page === 'careers' && o.careers) return careersPage(o);
   if (o.page === 'academics' && o.acad) return academicsPage(o);
+  if (o.page === 'downloads' && o.downloads) return downloadsPage(o);
   if (o.page === 'facilities') return facilitiesPage(o);
   if (o.page === 'notices') return noticesPage(o);
   if (o.page === 'achievements') return achievementsPage(o);

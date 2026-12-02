@@ -61,7 +61,8 @@ textarea.form-control{font-family:inherit}
 <script src="../js/config.js"></script>
 <script src="../js/sidebar.js"></script>
 <script>
-let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null, adm = null, ac = null;
+let site = null, info = null, photos = [], facs = [], achs = [], pPhoto = '', cb = null, adm = null, ac = null, dls = null;
+const DL_IDEAS = ['Admission form', 'Book list', 'Uniform details', 'Holiday list', 'Academic calendar', 'School rules', 'Van routes & timings'];
 // Academics page (Dec 2026)
 const AC_STAGES = [{ name: 'Pre-primary', classes: 'Pre-KG to UKG', subjects: 'English, Tamil, Numbers, General Knowledge, Rhymes & stories, Drawing & colouring' },
   { name: 'Primary', classes: 'Class 1 to 5', subjects: 'English, Tamil, Hindi, Maths, EVS / Science, Social Studies, Computer' },
@@ -137,6 +138,7 @@ function render() {
     + '<div class="lbl" style="margin-top:14px">Other achievements (competitions, sports, awards…)</div><div id="achs"></div>'
     + '<button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px" onclick="addAch()">+ Add an achievement</button></div>'
 
+    + dlCard()
     + acCard()
     + admCard()
     + cbseCard()
@@ -166,7 +168,50 @@ function render() {
     + '<div class="savebar"><button class="btn btn-gold" onclick="save()">💾 Save</button>'
     + '<a class="btn btn-secondary btn-sm" href="' + esc(info.preview_url) + '" target="_blank" rel="noopener">👀 Preview</a>'
     + '<span class="help" id="saved-note"></span></div>';
-  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs(); renderFaqs(); drawAc();
+  renderPhotos(); renderFacs(); renderAchs(); renderCbDocs(); renderFaqs(); drawAc(); drawDls();
+}
+function dlCard() {
+  return '<div class="card mb-3"><div class="card-title">🎬 School video & 📥 Downloads</div>'
+    + '<div class="w-grid">' + field('f-video', 'YouTube video of your school (optional) — shown on the home page as "Take a tour"', site.video_url, 'https://youtu.be/…', 'full') + '</div>'
+    + '<div class="help">Upload the video to the school\'s YouTube channel, press <b>Share</b> under it, copy the link and paste it here. A 1–3 minute walk around the campus works best.</div>'
+    + '<label class="tick" style="display:block;margin:16px 0 6px;font-weight:500"><input type="checkbox" id="dl-on"' + (dls.on ? ' checked' : '') + ' onchange="document.getElementById(\'dl-box\').style.display=this.checked?\'\':\'none\'"> '
+    + 'Show a <b>Downloads</b> page — forms and lists parents can open (PDF or photo)</label>'
+    + '<div id="dl-box" style="' + (dls.on ? '' : 'display:none') + '"><div id="dls"></div>'
+    + '<div class="chips">' + DL_IDEAS.map(t => '<button type="button" onclick="dlAdd(\'' + t + '\')">+ ' + t + '</button>').join('') + '<button type="button" onclick="dlAdd(\'\')">+ Other</button></div>'
+    + '<div class="help" style="margin-top:6px">Anyone can open these files — do not upload anything private. Fees are best shared in person.</div></div></div>';
+}
+function drawDls() {
+  const b = document.getElementById('dls'); if (!b) return;
+  b.innerHTML = dls.items.map((x, i) => '<div class="row-ed" style="grid-template-columns:1fr 1fr auto auto;align-items:center">'
+    + '<input class="form-control" data-dl="' + i + '" data-k="title" value="' + esc(x.title) + '" placeholder="Name, e.g. Book list 2027–28">'
+    + '<input class="form-control" data-dl="' + i + '" data-k="note" value="' + esc(x.note || '') + '" placeholder="One line (optional)">'
+    + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener" style="font-size:13px;white-space:nowrap">✅ View</a>' : '<span class="help" style="white-space:nowrap">No file yet</span>')
+    + '<div style="display:flex;gap:4px"><label class="btn btn-secondary btn-sm" style="cursor:pointer">' + (x.url ? 'Replace' : '⬆ File') + '<input type="file" accept="application/pdf,image/jpeg,image/png" hidden onchange="dlUp(' + i + ',this.files)"></label>'
+    + '<button class="btn btn-secondary btn-sm" onclick="dlDrop(' + i + ')">✕</button></div></div>').join('') || '<div class="help" style="margin-top:6px">Nothing yet — tap a suggestion below.</div>';
+}
+function dlGrab() { document.querySelectorAll('[data-dl]').forEach(el => { const x = dls.items[+el.dataset.dl]; if (x) x[el.dataset.k] = el.value; }); }
+function dlAdd(t) { dlGrab(); if (dls.items.length >= 30) return showToast('Up to 30 files.', 'error'); dls.items.push({ title: t, note: '', url: '' }); drawDls(); }
+function dlDrop(i) { dlGrab(); dls.items.splice(i, 1); drawDls(); }
+async function dlUp(i, files) {
+  const file = files && files[0]; if (!file) return;
+  dlGrab();
+  const ext = (file.name.match(/\.(pdf|jpe?g|png)$/i) || [])[1];
+  if (!ext) return showToast('Please choose a PDF or a JPG / PNG photo.', 'error');
+  if (file.size > 20 * 1024 * 1024) return showToast('The file is larger than 20 MB.', 'error');
+  try {
+    showLoading('Uploading…');
+    const u = await api('doc_url', { ext });
+    const r = await fetch(u.upload_url, { method: 'PUT', headers: { 'Content-Type': u.content_type, 'x-upsert': 'true' }, body: file });
+    if (!r.ok) throw new Error('Upload failed (' + r.status + ').');
+    dls.items[i].url = u.public_url; if (!dls.items[i].title) dls.items[i].title = file.name.replace(/\.[^.]+$/, '');
+    hideLoading(); drawDls(); showToast('Uploaded — press Save.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+function dlData() {
+  dlGrab();
+  const missing = dls.items.filter(x => (x.title || '').trim() && !x.url).length;
+  if (missing && document.getElementById('dl-on').checked) showToast(missing + ' download' + (missing > 1 ? 's have' : ' has') + ' no file yet — ' + (missing > 1 ? 'they' : 'it') + ' will not show until a file is added.', 'error');
+  return { on: document.getElementById('dl-on').checked, items: dls.items.filter(x => (x.title || '').trim()) };
 }
 function acCard() {
   return '<div class="card mb-3"><div class="card-title">📚 Academics page</div>'
@@ -420,7 +465,7 @@ function formData() {
     timings: v('f-time'), email: v('f-email'), map_url: v('f-map'), photos, show_posts: document.getElementById('f-posts').checked, domain: v('f-domain'),
     principal_name: v('f-pname'), principal_role: v('f-prole'), principal_msg: v('f-pmsg'), principal_photo: pPhoto, vision: v('f-vision'), mission: v('f-mission'),
     facilities: (grab('fac'), facs.filter(x => (x.title || '').trim())), achievements: (grab('ach'), achs.filter(x => (x.title || '').trim())),
-    cbse: cbData(), admissions: admData(), academics: acData(), show_gallery: document.getElementById('f-gallery').checked,
+    cbse: cbData(), admissions: admData(), academics: acData(), downloads: dlData(), video_url: v('f-video'), show_gallery: document.getElementById('f-gallery').checked,
     show_notices: document.getElementById('f-notices').checked, show_toppers: document.getElementById('f-toppers').checked, show_parent: document.getElementById('f-parent').checked };
 }
 async function save(extra) {
@@ -449,6 +494,8 @@ function publish(on) {
     achs = (Array.isArray(site.achievements) ? site.achievements : []).map(x => Object.assign({}, x));
     pPhoto = site.principal_photo || '';
     cb = Object.assign({ on: false, docs: {} }, site.cbse || {}); cb.docs = Object.assign({}, cb.docs || {});
+    const W = site.downloads || {};
+    dls = { on: W.on === true, items: (W.items || []).map(x => Object.assign({}, x)) };
     const K = site.academics || {};
     ac = { on: K.on === true, intro: K.intro || '', assessment: K.assessment || '', beyond: (K.beyond || []).slice(),
       approach: (K.approach || []).map(x => Object.assign({}, x)), stages: (K.stages && K.stages.length ? K.stages : AC_STAGES).map(x => Object.assign({}, x)) };

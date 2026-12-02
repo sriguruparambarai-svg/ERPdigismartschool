@@ -69,6 +69,7 @@ async function sb(method, path, bodyObj, extra) {
   if (!r.ok) {
     const msg = (data && data.message) || ('Database error ' + r.status);
     if (/school_sites/.test(msg) && /does not exist|schema cache|not find/i.test(msg)) throw new Error('The School Website is not set up yet. Please run step-school-website.sql in Supabase once.');
+    if (/downloads|video_url/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('Downloads and the school video are not set up yet. Please run step-site-downloads.sql in Supabase once.');
     if (/academics/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Academics page is not set up yet. Please run step-site-academics.sql in Supabase once.');
     if (/admissions|show_gallery/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The Admissions and Gallery pages are not set up yet. Please run step-site-pages.sql in Supabase once.');
     if (/\bcbse\b/.test(msg) && /column|schema cache/i.test(msg)) throw new Error('The CBSE disclosure is not set up yet. Please run step-site-cbse.sql in Supabase once.');
@@ -121,6 +122,16 @@ async function latestAlbums(sid) {
         date: String(p.posted_at || '').slice(0, 10), photos: (p.photos || []).filter(u => okUrl(u, postPhotoBase(sid))).slice(0, 12) }))
       .filter(a => a.photos.length).slice(0, 60);
   } catch (e) { return []; }
+}
+// A YouTube link in any common form → the 11-letter video id (or '')
+function youtubeId(u) {
+  const m = String(u || '').trim().match(/^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
+}
+function cleanDownloads(d, sid) {
+  d = d && typeof d === 'object' ? d : {};
+  return { on: d.on === true, items: (Array.isArray(d.items) ? d.items : []).map(x => ({ title: str(x && x.title, 80), note: str(x && x.note, 160),
+    url: x && okUrl(x.url, sitePhotoBase(sid)) ? x.url : '' })).filter(x => x.title && x.url).slice(0, 30) };
 }
 function cleanAcademics(a) {
   a = a && typeof a === 'object' ? a : {};
@@ -309,7 +320,8 @@ module.exports = async (req, res) => {
         const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements'],
           site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : [],
           site.admissions && site.admissions.on === true ? ['admissions'] : [], site.show_gallery !== false ? ['gallery'] : [],
-          site.careers && site.careers.on === true ? ['careers'] : [], site.academics && site.academics.on === true ? ['academics'] : []);
+          site.careers && site.careers.on === true ? ['careers'] : [], site.academics && site.academics.on === true ? ['academics'] : [],
+          site.downloads && site.downloads.on === true ? ['downloads'] : []);
         res.setHeader('Content-Type', 'application/xml');
         return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
           + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
@@ -321,6 +333,8 @@ module.exports = async (req, res) => {
       const showGallery = site.show_gallery !== false;
       const careers = site.careers && site.careers.on === true ? cleanCareers(site.careers) : null;
       const acad = site.academics && site.academics.on === true ? cleanAcademics(site.academics) : null;
+      const dl = site.downloads && site.downloads.on === true ? cleanDownloads(site.downloads, sid) : null;
+      if (q.page === 'downloads' && !(dl && dl.items.length)) return notFound(res, 'This page is not available.');
       if (q.page === 'academics' && !acad) return notFound(res, 'This page is not available.');
       if ((q.page === 'admissions' && !adm) || (q.page === 'gallery' && !showGallery) || (q.page === 'careers' && !careers)) return notFound(res, 'This page is not available.');
       const page = R.PAGES[q.page] ? String(q.page) : 'home';
@@ -343,7 +357,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
-        words, cbse, adm, showGallery, albums, careers, acad,
+        words, cbse, adm, showGallery, albums, careers, acad, downloads: dl && dl.items.length ? dl : null, video: youtubeId(site.video_url),
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,
@@ -427,6 +441,8 @@ module.exports = async (req, res) => {
       if ('cbse' in f) patch.cbse = cleanCbse(f.cbse, sid);
       if ('admissions' in f) patch.admissions = cleanAdmissions(f.admissions);
       if ('academics' in f) patch.academics = cleanAcademics(f.academics);
+      if ('downloads' in f) patch.downloads = cleanDownloads(f.downloads, sid);
+      if ('video_url' in f) { const u = str(f.video_url, 300); if (u && !youtubeId(u)) return res.status(400).json({ ok: false, error: 'Please paste a YouTube video link (youtube.com or youtu.be).' }); patch.video_url = u; }
       if ('show_gallery' in f) patch.show_gallery = f.show_gallery !== false;
       if ('published' in f) patch.published = f.published === true;
       if ('slug' in f) {
