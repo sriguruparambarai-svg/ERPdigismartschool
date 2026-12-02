@@ -94,7 +94,7 @@ async function enter() {
   sessionStorage.setItem('digismart_has_erp', d.erp ? '1' : '0');
   say('Welcome! Opening ' + (d.school || 'DigiSmart Grow') + '…', true);
   const go = sessionStorage.getItem('grow_go') || ''; sessionStorage.removeItem('grow_go');
-  const okGo = /^(social-posts|school-website|enquiries|grow-home|grow-students|grow-followup|grow-reviews|grow-referrals|grow-print)\.html(#[a-z_=-]*)?$/.test(go) ? go : '';
+  const okGo = /^(social-posts|school-website|enquiries|grow-home|grow-students|grow-followup|grow-reviews|grow-referrals|grow-print|grow-careers)\.html(#[a-z_=-]*)?$/.test(go) ? go : '';
   const home = d.level === 'full' ? 'grow-home.html' : d.level === 'enquiry' ? 'enquiries.html' : 'social-posts.html';
   setTimeout(() => { location.href = 'pages/' + (okGo || home); }, 500);
   return true;

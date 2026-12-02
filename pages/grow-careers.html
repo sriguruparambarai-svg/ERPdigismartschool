@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Careers — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.tab-bar{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:18px;flex-wrap:wrap}
+.tab{padding:9px 14px;font-size:13px;cursor:pointer;color:var(--text-muted);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.active{color:var(--maroon);border-bottom-color:var(--maroon);font-weight:600}
+.tab .cnt{display:inline-block;min-width:18px;padding:0 6px;margin-left:4px;border-radius:9px;background:var(--maroon);color:#fff;font-size:11px;line-height:18px;text-align:center}
+.hidden{display:none}
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.filters button{border:1px solid var(--border);background:#fff;border-radius:999px;padding:5px 12px;font-size:12.5px;cursor:pointer}
+.filters button.on{background:var(--maroon);color:#fff;border-color:var(--maroon)}
+.app{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#FFFCF8}
+.app .top{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.app .who{flex:1;min-width:220px;font-size:14px}.app .who small{display:block;color:#8A7F76;font-size:12px;margin-top:2px}
+.app .facts{font-size:13px;color:#4A3F38;margin-top:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px}
+.app .msg{font-size:13px;color:#5C534B;background:#F7F1E8;border-radius:8px;padding:8px 10px;margin-top:8px;white-space:pre-wrap}
+.app .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.pill{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:2px 9px;margin-left:6px;background:#F6E7C8;color:#6B1A1A}
+.pill.new{background:#6B1A1A;color:#fff}.pill.selected{background:#E6F2E8;color:#1E5E2A}.pill.rejected{background:#EEE;color:#777}
+.btn-wa{background:#25D366;color:#fff;border:0}.btn-wa:hover{background:#1EB257;color:#fff}
+.job{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;padding:12px;border:1px solid var(--border);border-radius:12px;margin-top:10px;background:#FFFCF8}
+.job .full{grid-column:1/3}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chips button{border:1px dashed var(--gold);background:#FFFBF1;color:var(--maroon);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+@media(max-width:760px){.job{grid-template-columns:1fr}.job .full{grid-column:auto}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">👩‍🏫 Careers</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body">
+      <div class="tab-bar">
+        <div class="tab active" data-tab="apps" onclick="switchTab('apps')">📥 Applications <span class="cnt" id="cnt-new">0</span></div>
+        <div class="tab" data-tab="jobs" onclick="switchTab('jobs')">📌 Vacancies & page</div>
+      </div>
+      <div id="tab-apps"><div class="box"><div class="help">Loading…</div></div></div>
+      <div id="tab-jobs" class="hidden"></div>
+    </div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+let D = null, jobs = [], filt = 'open';
+const TABS = ['apps', 'jobs'];
+const ST = { new: 'New', shortlisted: 'Shortlisted', interview: 'Interview', selected: 'Selected', rejected: 'Not suitable' };
+const JOB_IDEAS = ['Primary Teacher (PRT)', 'English Teacher', 'Maths Teacher', 'Science Teacher', 'Hindi Teacher', 'Tamil Teacher', 'KG Teacher', 'Computer Teacher', 'PET / Sports Teacher', 'Office Assistant', 'Van Driver'];
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow-careers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+function switchTab(n) {
+  if (TABS.indexOf(n) === -1) n = 'apps';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === n));
+  TABS.forEach(x => document.getElementById('tab-' + x).classList.toggle('hidden', x !== n));
+  if (location.hash !== '#' + n) history.replaceState(null, '', location.pathname + '#' + n);
+}
+function ago(iso) {
+  const d = new Date(iso), days = Math.floor((Date.now() - d) / 86400000);
+  return days < 1 ? 'today' : days === 1 ? 'yesterday' : days < 30 ? days + ' days ago' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function waLink(a) {
+  const t = 'Hello ' + a.name + ', thank you for applying for ' + (a.opening && !/^Any/.test(a.opening) ? 'the ' + a.opening.replace(/^Other: /, '') + ' post' : 'a post')
+    + ' at ' + ((typeof sbSchoolName === 'function' && sbSchoolName()) || 'our school') + '. ';
+  return 'https://wa.me/91' + a.mobile + '?text=' + encodeURIComponent(t);
+}
+function renderApps() {
+  const apps = D.apps, open = apps.filter(a => a.status !== 'rejected' && a.status !== 'selected');
+  document.getElementById('cnt-new').textContent = apps.filter(a => a.status === 'new').length;
+  const list = filt === 'open' ? open : filt === 'all' ? apps : apps.filter(a => a.status === filt);
+  const F = [['open', 'To look at (' + open.length + ')'], ['new', 'New'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['selected', 'Selected'], ['rejected', 'Not suitable'], ['all', 'All (' + apps.length + ')']];
+  document.getElementById('tab-apps').innerHTML = (!D.careers.on ? '<div class="box" style="border-color:var(--gold);background:#FFFBF1"><h3>Your "Join our team" page is off</h3><div class="help">Add your vacancies and switch it on in the <a href="#jobs" onclick="switchTab(\'jobs\')">📌 Vacancies & page</a> tab. Teachers then apply from your school website and their applications appear here.</div></div>' : '')
+    + '<div class="filters">' + F.map(f => '<button class="' + (filt === f[0] ? 'on' : '') + '" onclick="filt=\'' + f[0] + '\';renderApps()">' + f[1] + '</button>').join('') + '</div>'
+    + (list.length ? list.map(a => '<div class="app"><div class="top"><div class="who"><b>' + esc(a.name) + '</b><span class="pill ' + a.status + '">' + esc(ST[a.status] || a.status) + '</span>'
+        + '<small>' + esc(a.opening || '') + ' · applied ' + ago(a.created_at) + '</small></div>'
+        + '<select class="form-control" style="max-width:170px;font-size:13px" onchange="setSt(\'' + a.id + '\',this.value)">' + Object.keys(ST).map(k => '<option value="' + k + '"' + (a.status === k ? ' selected' : '') + '>' + ST[k] + '</option>').join('') + '</select></div>'
+        + '<div class="facts">' + [['📞', a.mobile], ['✉️', a.email], ['🎓', a.qualification], ['⏳', a.experience], ['📚', a.subjects]].filter(x => x[1]).map(x => '<div>' + x[0] + ' ' + esc(x[1]) + '</div>').join('') + '</div>'
+        + (a.message ? '<div class="msg">' + esc(a.message) + '</div>' : '')
+        + '<div class="acts">' + (a.has_resume ? '<button class="btn btn-primary btn-sm" onclick="resume(\'' + a.id + '\')">📄 Open résumé</button>' : '<span class="help">No résumé attached</span>')
+        + '<a class="btn btn-secondary btn-sm" href="tel:' + esc(a.mobile) + '">📞 Call</a><a class="btn btn-wa btn-sm" href="' + esc(waLink(a)) + '" target="_blank" rel="noopener">💬 WhatsApp</a>'
+        + '<input class="form-control" style="flex:1;min-width:180px;font-size:13px" placeholder="Your note (e.g. interview on Monday 10 AM)" value="' + esc(a.notes || '') + '" onchange="setNote(\'' + a.id + '\',this.value)">'
+        + '<button class="btn btn-secondary btn-sm" title="Delete" onclick="del(\'' + a.id + '\')">🗑</button></div></div>').join('')
+      : '<div class="box"><div class="help">' + (apps.length ? 'Nothing here.' : 'No applications yet.') + '</div></div>');
+}
+function renderJobs() {
+  const c = D.careers;
+  document.getElementById('tab-jobs').innerHTML = '<div class="box"><h3>📌 "Join our team" page on your website</h3>'
+    + (D.has_site ? '' : '<div class="help" style="color:#A32D2D">Open <a href="school-website.html">🌐 School website</a> once first — this page is part of your website.</div>')
+    + '<label class="tick" style="display:block;margin:8px 0;font-weight:500"><input type="checkbox" id="c-on"' + (c.on ? ' checked' : '') + '> Show the <b>Join our team</b> page on the website (a link appears at the bottom of every page)</label>'
+    + (D.page_url && c.on ? '<div class="help">Page: <a href="' + esc(D.page_url) + '" target="_blank" rel="noopener">' + esc(D.page_url) + ' ↗</a>' + (D.published ? '' : ' — your website is not published yet') + '</div>' : '')
+    + '<div class="lbl" style="margin-top:10px;font-size:12px;font-weight:600">A few lines about working with you (optional)</div>'
+    + '<textarea id="c-intro" class="form-control" rows="3" placeholder="e.g. We are a growing CBSE-pattern school in Mayiladuthurai. We give our teachers training in AI-based classrooms.">' + esc(c.intro || '') + '</textarea></div>'
+    + '<div class="box"><h3>Vacancies</h3><div class="help">Untick <b>Open</b> to hide a post without deleting it. With no open posts, teachers can still send their details for later.</div>'
+    + '<div id="jobs"></div><div class="chips">' + JOB_IDEAS.map(t => '<button type="button" onclick="addJob(\'' + t + '\')">+ ' + t + '</button>').join('') + '<button type="button" onclick="addJob(\'\')">+ Other</button></div></div>'
+    + '<div style="display:flex;gap:10px;align-items:center"><button class="btn btn-gold" onclick="save()">💾 Save</button><span class="help" id="saved"></span></div>';
+  drawJobs();
+}
+function drawJobs() {
+  document.getElementById('jobs').innerHTML = jobs.map((j, i) => '<div class="job">'
+    + '<input class="form-control" data-j="' + i + '" data-k="title" value="' + esc(j.title) + '" placeholder="Post, e.g. English Teacher (Classes 3–5)">'
+    + '<select class="form-control" data-j="' + i + '" data-k="type">' + ['Full-time', 'Part-time', 'Temporary'].map(t => '<option' + (j.type === t ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>'
+    + '<div style="display:flex;gap:6px;align-items:center"><label class="tick" style="font-size:13px"><input type="checkbox" data-j="' + i + '" data-k="open"' + (j.open !== false ? ' checked' : '') + '> Open</label>'
+    + '<button class="btn btn-secondary btn-sm" onclick="dropJob(' + i + ')" title="Remove">✕</button></div>'
+    + '<input class="form-control full" data-j="' + i + '" data-k="qualification" value="' + esc(j.qualification || '') + '" placeholder="Qualification, e.g. B.A. English, B.Ed.">'
+    + '<input class="form-control full" data-j="' + i + '" data-k="details" value="' + esc(j.details || '') + '" placeholder="One line (optional), e.g. Good spoken English needed">'
+    + '</div>').join('') || '<div class="help" style="margin-top:8px">No vacancies yet — tap one below.</div>';
+}
+function grabJobs() {
+  document.querySelectorAll('[data-j]').forEach(el => { const j = jobs[+el.dataset.j]; if (j) j[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; });
+}
+function addJob(t) { grabJobs(); if (jobs.length >= 20) return showToast('Up to 20 vacancies.', 'error'); jobs.push({ title: t, type: 'Full-time', qualification: '', details: '', open: true }); drawJobs(); }
+function dropJob(i) { grabJobs(); jobs.splice(i, 1); drawJobs(); }
+async function save() {
+  grabJobs();
+  try {
+    showLoading('Saving…');
+    const d = await api('save', { careers: { on: document.getElementById('c-on').checked, intro: document.getElementById('c-intro').value, openings: jobs.filter(j => (j.title || '').trim()) } });
+    D.careers = d.careers; D.page_url = d.page_url; jobs = d.careers.openings.map(j => Object.assign({}, j)); hideLoading();
+    renderJobs(); renderApps(); document.getElementById('saved').textContent = '✓ Saved';
+    showToast(d.careers.on ? 'Saved — the Join our team page is on your website.' : 'Saved.', 'success');
+  } catch (e) { hideLoading(); showToast('⚠️ ' + e.message, 'error'); }
+}
+async function setSt(id, status) {
+  try { await api('set', { id, status }); const a = D.apps.find(x => x.id === id); if (a) a.status = status; renderApps(); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function setNote(id, notes) {
+  try { await api('set', { id, notes }); const a = D.apps.find(x => x.id === id); if (a) a.notes = notes; showToast('Note saved.', 'success'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function resume(id) {
+  const win = window.open('about:blank', '_blank');
+  try { const d = await api('resume', { id }); if (win) win.location.href = d.url; else location.href = d.url; }
+  catch (e) { if (win) win.close(); showToast('⚠️ ' + e.message, 'error'); }
+}
+async function del(id) {
+  if (!confirmAction('Delete this application and its résumé?')) return;
+  try { await api('delete', { id }); D.apps = D.apps.filter(a => a.id !== id); renderApps(); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function load() {
+  try {
+    D = await api('get'); jobs = D.careers.openings.map(j => Object.assign({}, j));
+    renderApps(); renderJobs(); switchTab((location.hash || '').replace('#', '') || (D.careers.on ? 'apps' : 'jobs'));
+  } catch (e) { document.getElementById('tab-apps').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  load();
+});
+window.addEventListener('hashchange', () => switchTab((location.hash || '').replace('#', '')));
+</script>
+</body>
+</html>

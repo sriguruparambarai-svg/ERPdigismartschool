@@ -93,7 +93,7 @@ function renderGrowSidebar() {
   if (hasEnq) nav.push({ group: 'Admissions', items: [{ icon: '📋', label: 'Admission enquiries', href: 'enquiries.html' },
     { icon: '💬', label: 'Follow-up & visits', href: 'grow-followup.html#msgs' }].concat(full ? [{ icon: '⭐', label: 'Reviews & parents\' words', href: 'grow-reviews.html#ask' }, { icon: '🤝', label: 'Parent referrals', href: 'grow-referrals.html#who' }] : []) });
   if (full) {
-    var setup = [{ icon: '🌐', label: 'School website', href: 'school-website.html' }];
+    var setup = [{ icon: '🌐', label: 'School website', href: 'school-website.html' }, { icon: '👩‍🏫', label: 'Careers (job applications)', href: 'grow-careers.html' }];
     if (!erp) setup.push({ icon: '👨‍🎓', label: 'Students (for birthdays)', href: 'grow-students.html' });
     setup.push({ icon: '⚙️', label: 'Connect & settings', href: 'social-posts.html#settings' });
     nav.push({ group: 'Setup', items: setup });
@@ -199,7 +199,7 @@ async function renderSidebar(activePage) {
       nav.find(g => g.group === 'Home').items.push({ id:'social', icon:'✦', label:'DigiSmart Grow ↗', href: sbGrowLink(), ext: true });
       // An old bookmark to a page that moved → open it in Grow
       const here = (location.pathname.split('/').pop() || '').toLowerCase();
-      if (['social-posts.html', 'school-website.html', 'enquiries.html', 'grow-home.html', 'grow-followup.html', 'grow-students.html', 'grow-reviews.html', 'grow-referrals.html', 'grow-print.html'].indexOf(here) !== -1) {
+      if (['social-posts.html', 'school-website.html', 'enquiries.html', 'grow-home.html', 'grow-followup.html', 'grow-students.html', 'grow-reviews.html', 'grow-referrals.html', 'grow-print.html', 'grow-careers.html'].indexOf(here) !== -1) {
         window.location.replace(sbGrowLink(here + (location.hash || '')));
         return;
       }

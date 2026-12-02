@@ -120,6 +120,11 @@ async function latestAlbums(sid) {
       .filter(a => a.photos.length).slice(0, 60);
   } catch (e) { return []; }
 }
+function cleanCareers(c) {          // the same shape api/grow-careers.js saves
+  c = c && typeof c === 'object' ? c : {};
+  return { on: c.on === true, intro: str(c.intro, 800), openings: (Array.isArray(c.openings) ? c.openings : []).map(o => ({ title: str(o && o.title, 80),
+    type: str(o && o.type, 30), qualification: str(o && o.qualification, 200), details: str(o && o.details, 600), open: !(o && o.open === false) })).filter(o => o.title).slice(0, 20) };
+}
 function cleanAdmissions(a) {
   a = a && typeof a === 'object' ? a : {};
   const lines = (l, max, n) => (Array.isArray(l) ? l : []).map(x => str(x, max)).filter(Boolean).slice(0, n);
@@ -293,7 +298,8 @@ module.exports = async (req, res) => {
       if (q.sitemap) {
         const pages = [''].concat(facilities.length ? ['facilities'] : [], showNotices ? ['notices'] : [], ['achievements'],
           site.cbse && site.cbse.on === true ? ['mandatory-disclosure'] : [],
-          site.admissions && site.admissions.on === true ? ['admissions'] : [], site.show_gallery !== false ? ['gallery'] : []);
+          site.admissions && site.admissions.on === true ? ['admissions'] : [], site.show_gallery !== false ? ['gallery'] : [],
+          site.careers && site.careers.on === true ? ['careers'] : []);
         res.setHeader('Content-Type', 'application/xml');
         return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
           + pages.map(pg => '<url><loc>' + esc(siteUrl(site) + (pg ? (site.domain ? '' : '/') + pg : '')) + '</loc><lastmod>'
@@ -303,7 +309,8 @@ module.exports = async (req, res) => {
       if (q.page === 'mandatory-disclosure' && !cbse) return notFound(res, 'This page is not available.');
       const adm = site.admissions && site.admissions.on === true ? cleanAdmissions(site.admissions) : null;
       const showGallery = site.show_gallery !== false;
-      if ((q.page === 'admissions' && !adm) || (q.page === 'gallery' && !showGallery)) return notFound(res, 'This page is not available.');
+      const careers = site.careers && site.careers.on === true ? cleanCareers(site.careers) : null;
+      if ((q.page === 'admissions' && !adm) || (q.page === 'gallery' && !showGallery) || (q.page === 'careers' && !careers)) return notFound(res, 'This page is not available.');
       const page = R.PAGES[q.page] ? String(q.page) : 'home';
       const school = ((await sb('GET', 'schools?school_id=eq.' + enc(sid) + '&select=name,phone,classes,city&limit=1')) || [])[0] || {};
       const wantNotices = showNotices && (page === 'home' || page === 'notices');
@@ -324,7 +331,7 @@ module.exports = async (req, res) => {
         hero: photos[0] || (posts[0] && posts[0].photos[0]) || '',
         today: new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
         showNotices, showParent: site.show_parent !== false,
-        words, cbse, adm, showGallery, albums,
+        words, cbse, adm, showGallery, albums, careers,
         visitLink: visitOn ? ERP + '/visit.html?s=' + enc(sid) + '&src=website' : '',
         showAchievements: !!(achievements.length || (showToppers && (toppers || page !== 'achievements'))),
         link: pg => base + (pg === 'home' ? '' : pg) + pq,

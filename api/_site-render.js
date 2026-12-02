@@ -12,7 +12,7 @@ function niceDate(iso) {
 }
 function para(t) { return String(t || '').split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join(''); }
 const RANK = { 1: '🥇 1st', 2: '🥈 2nd', 3: '🥉 3rd' };
-const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery' };
+const PAGES = { facilities: 'Facilities', notices: 'Notices', achievements: 'Achievements', 'mandatory-disclosure': 'Mandatory Public Disclosure', admissions: 'Admissions', gallery: 'Gallery', careers: 'Join our team' };
 
 const CSS = `
 :root{--m:#6B1A1A;--m2:#8E2C24;--g:#C9A14A;--g2:#E9D29A;--s:#F7EDE0;--s2:#FBF6EE;--ink:#2B211C;--mut:#6E625A}
@@ -164,6 +164,18 @@ footer a{color:var(--g2);text-decoration:none}footer nav{display:flex;gap:16px;f
 .lb button{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;font-size:28px;width:52px;height:52px;border-radius:50%;cursor:pointer}
 .lb .x{top:16px;right:16px}.lb .pv{left:14px;top:50%}.lb .nx{right:14px;top:50%}
 @media(max-width:760px){.adm2{grid-template-columns:1fr}.steps li{font-size:16px}}
+/* Careers (Dec 2026) */
+.jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:10px}
+.job{background:#fff;border:1px solid #EFE3D2;border-radius:18px;padding:20px 22px;display:flex;flex-direction:column;gap:8px}
+.job h3{margin:0;font-size:20px}.job .tag{align-self:flex-start;background:#F6E7C8;color:#6B1A1A;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px}
+.job p{margin:0;color:#5C534B;font-size:15px}.job .btn{align-self:flex-start;margin-top:6px}
+.apply{background:#fff;border:1px solid #EFE3D2;border-radius:20px;padding:26px;margin-top:40px;max-width:760px}
+.apply h2{font-size:26px;margin:0 0 6px}.apply .g{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px}
+.apply label{display:block;font-size:14px;font-weight:600;color:#4A3F38}.apply .full{grid-column:1/-1}
+.apply input,.apply select,.apply textarea{width:100%;margin-top:6px;padding:11px 12px;border:1px solid #DCCDB8;border-radius:10px;font:inherit;font-size:16px;background:#FFFCF8;box-sizing:border-box}
+.apply .hp{position:absolute;left:-9999px}.apply .ok{background:#E6F2E8;color:#1E5E2A;border-radius:12px;padding:16px;font-size:16px;margin-top:14px}
+.apply .err{color:#A32D2D;font-size:14px;margin-top:10px}
+@media(max-width:640px){.apply .g{grid-template-columns:1fr}.apply{padding:18px}}
 /* CBSE Mandatory Public Disclosure (Dec 2026) */
 .mpd-bar{background:#F6E7C8;border-bottom:1px solid #E5CF9F;font-size:14px}
 .mpd-bar .wrap{display:flex;justify-content:center;align-items:center;gap:10px;padding:8px 20px;flex-wrap:wrap}
@@ -241,7 +253,7 @@ ${preview ? '<div class="pv">👀 Preview — this website is not published yet.
 ${mpdLink && page !== 'mandatory-disclosure' ? '<div class="mpd-bar"><div class="wrap"><span>CBSE</span><a href="' + esc(mpdLink) + '">📄 Mandatory Public Disclosure</a></div></div>' : ''}
 ${body}
 <footer><div class="wrap"><span>© ${new Date().getFullYear()} ${esc(c.name)}</span>
-  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${mpdLink ? '<a href="' + esc(mpdLink) + '">Mandatory Public Disclosure</a>' : ''}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
+  <nav>${nav.map(n => '<a href="' + esc(navLink(n[0])) + '">' + n[1] + '</a>').join('')}${o.careers ? '<a href="' + esc(link('careers')) + '">Join our team</a>' : ''}${mpdLink ? '<a href="' + esc(mpdLink) + '">Mandatory Public Disclosure</a>' : ''}${o.showParent ? '<a href="' + esc(c.parent) + '" target="_blank" rel="noopener">Parent login</a>' : ''}</nav>
   <span>Website by <a href="https://digismartschool.com" target="_blank" rel="noopener">DigiSmart</a></span></div></footer>
 ${preview ? '' : '<script>try{if(!sessionStorage.getItem("ds_v")){sessionStorage.setItem("ds_v","1");fetch("/api/school-site",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"visit",s:' + JSON.stringify(String(o.sid)).replace(/</g, '\\u003c') + '}),keepalive:true}).catch(function(){})}}catch(e){}</script>'}
 <div class="float">${c.wa ? '<a class="w" href="https://wa.me/' + esc(c.wa) + '" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a>' : ''}${c.phone ? '<a class="c" href="tel:' + esc(digits(c.phone)) + '" aria-label="Call">📞</a>' : ''}</div>
@@ -439,6 +451,45 @@ function galleryPage(o) {
   return layout(o, 'gallery', 'Gallery — ' + c.name, 'Photos of school life at ' + c.name + '.', body);
 }
 
+// ════════ Careers — "Join our team" ════════
+function careersPage(o) {
+  const c = common(o), k = o.careers, open = k.openings.filter(x => x.open);
+  const body = pageHead(o, 'Join our team', 'Teach, care and grow with us.')
+    + '<section><div class="wrap">'
+    + (k.intro ? '<div style="font-size:18px;max-width:780px;color:#4A3F38">' + para(k.intro) + '</div>' : '')
+    + '<h2 style="font-size:28px;margin-top:24px">Open positions</h2>'
+    + (open.length ? '<div class="jobs">' + open.map(j => '<div class="job">' + (j.type ? '<span class="tag">' + esc(j.type) + '</span>' : '') + '<h3>' + esc(j.title) + '</h3>'
+        + (j.qualification ? '<p><b>Qualification:</b> ' + esc(j.qualification) + '</p>' : '') + (j.details ? '<p>' + esc(j.details) + '</p>' : '')
+        + '<a class="btn gold sm" href="#apply" onclick="document.getElementById(\'ap-post\').value=' + esc(JSON.stringify(j.title)) + '">Apply now</a></div>').join('') + '</div>'
+      : '<div class="empty">No open positions right now — you can still send us your details below, and we will contact you when a post opens.</div>')
+    + '<form class="apply" id="apply" onsubmit="return apSend(event)"><h2>Apply</h2><div style="color:#6E625A">Fill this in — the school will call you.</div><div class="g">'
+    + '<label class="full">Applying for<select id="ap-post">' + open.map(j => '<option>' + esc(j.title) + '</option>').join('') + '<option value="">Any suitable post</option></select></label>'
+    + '<label>Your name *<input id="ap-name" required maxlength="80" autocomplete="name"></label>'
+    + '<label>Mobile number *<input id="ap-mobile" required inputmode="numeric" maxlength="14" autocomplete="tel"></label>'
+    + '<label>Email<input id="ap-email" type="email" maxlength="120" autocomplete="email"></label>'
+    + '<label>Qualification<input id="ap-qual" maxlength="200" placeholder="e.g. M.A., B.Ed."></label>'
+    + '<label>Teaching experience<select id="ap-exp"><option>Fresher</option><option>Less than 2 years</option><option>2 to 5 years</option><option>More than 5 years</option></select></label>'
+    + '<label>Subjects / classes you can teach<input id="ap-subj" maxlength="200" placeholder="e.g. English, Classes 3–5"></label>'
+    + '<label class="full">Anything else you want to tell us<textarea id="ap-msg" rows="3" maxlength="1000"></textarea></label>'
+    + '<label class="full">Résumé (PDF, Word or photo — up to 5 MB, optional)<input id="ap-file" type="file" accept=".pdf,.doc,.docx,image/jpeg,image/png"></label>'
+    + '<input class="hp" id="ap-web" tabindex="-1" autocomplete="off" aria-hidden="true">'
+    + '</div><div class="err" id="ap-err"></div><button class="btn gold" id="ap-btn" style="margin-top:16px" type="submit">Send application</button>'
+    + '<div class="help" style="font-size:13px;color:#8A7F76;margin-top:10px">Your details and résumé are seen only by the school.</div></form>'
+    + '</div></section>'
+    + '<script>var AP_S=' + JSON.stringify(String(o.sid)).replace(/</g, '\\u003c') + ';'
+    + 'function apV(i){return(document.getElementById(i).value||"").trim();}'
+    + 'async function apCall(b){var r=await fetch("/api/grow-careers",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});var d={};try{d=await r.json();}catch(e){}if(!d.ok)throw new Error(d.error||"Something went wrong. Please try again.");return d;}'
+    + 'async function apSend(e){e.preventDefault();var er=document.getElementById("ap-err"),bt=document.getElementById("ap-btn");er.textContent="";'
+    + 'var m=apV("ap-mobile").replace(/\\D/g,"");if(m.length<10){er.textContent="Please type a 10-digit mobile number.";return false;}'
+    + 'bt.disabled=true;bt.textContent="Sending…";try{var path="",f=document.getElementById("ap-file").files[0];'
+    + 'if(f){if(f.size>5*1024*1024)throw new Error("The résumé is larger than 5 MB.");var x=(f.name.match(/\\.(pdf|docx?|jpe?g|png)$/i)||[])[1];if(!x)throw new Error("Please attach a PDF, Word file or photo.");'
+    + 'var u=await apCall({action:"resume_url",s:AP_S,ext:x.toLowerCase()});var r=await fetch(u.upload_url,{method:"PUT",headers:{"Content-Type":u.content_type},body:f});if(!r.ok)throw new Error("The résumé could not be uploaded. Please try a smaller file.");path=u.path;}'
+    + 'await apCall({action:"apply",s:AP_S,website:apV("ap-web"),entry:{opening:apV("ap-post"),name:apV("ap-name"),mobile:m,email:apV("ap-email"),qualification:apV("ap-qual"),experience:apV("ap-exp"),subjects:apV("ap-subj"),message:apV("ap-msg"),resume_path:path}});'
+    + 'document.getElementById("apply").innerHTML="<div class=\\"ok\\">✅ Thank you! Your application has reached the school. They will call you if your profile suits.</div>";}'
+    + 'catch(x){er.textContent=x.message;bt.disabled=false;bt.textContent="Send application";}return false;}</script>';
+  return layout(o, 'careers', 'Join our team — ' + c.name, 'Teaching jobs at ' + c.name + '. See open positions and apply online.', body);
+}
+
 // ════════ CBSE Mandatory Public Disclosure (Appendix IX format) ════════
 const MPD_DOCS = [
   ['affiliation', 'Copies of affiliation / upgradation letter and recent extension of affiliation, if any'],
@@ -494,6 +545,7 @@ function render(o) {
   if (o.page === 'mandatory-disclosure' && o.cbse) return mpdPage(o);
   if (o.page === 'admissions' && o.adm) return admissionsPage(o);
   if (o.page === 'gallery' && o.showGallery) return galleryPage(o);
+  if (o.page === 'careers' && o.careers) return careersPage(o);
   if (o.page === 'facilities') return facilitiesPage(o);
   if (o.page === 'notices') return noticesPage(o);
   if (o.page === 'achievements') return achievementsPage(o);
