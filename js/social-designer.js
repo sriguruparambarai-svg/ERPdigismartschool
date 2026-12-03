@@ -6,6 +6,7 @@
 //   SD.reelSupport()                 → { ok, reason }
 //   SD.clip(file, opts)              → a teacher's class video, shrunk to Reel size with the school logo (H.264 + AAC)
 //   SD.frames(seconds, draw, opts)   → MP4 Blob, 720×1280 Reel drawn frame by frame by the caller (Daily Posters), with music
+//   SD.highlights(items, opts)       → { blob, seconds, sound }: video clips + photos in one Reel, words on each scene (Dec 2026)
 // Needs: mp4-muxer (window.Mp4Muxer) for Reels. Brand colours: maroon, gold, sandal.
 
 (function () {
@@ -666,9 +667,332 @@
     return new Blob([muxer.target.buffer], { type: 'video/mp4' });
   }
 
+  // ── 6. Highlights Reel (Dec 2026): several video clips + photos in one Reel, words on each scene, chosen end screen ──
+  //   SD.highlights(items, opts) → { blob, seconds, sound }
+  //     items: [{ kind:'photo', src, line } | { kind:'clip', file, start, end, line }]   (in the order shown)
+  //     opts:  { title, dateText, end:'admission'|'thanks'|'festival'|'name', festival, music, clipSound, onProgress }
+  //   SD.probeVideo(file) → { duration, width, height, thumb }   (a picture from the video, for the list and the AI)
+  //   Clips play once, hidden, at normal speed — so a reel with 30 seconds of video takes a little over 30 seconds.
+  const HL_INTRO = 2.4, HL_PHOTO = 2.8, HL_OUTRO = 3.0, HL_FADE = 0.35, HL_MAX = 60;
+  function hlSeconds(items) {
+    return HL_INTRO + HL_OUTRO + (items || []).reduce((a, it) => a + (it.kind === 'clip' ? Math.max(0, it.end - it.start) : HL_PHOTO), 0);
+  }
+  function hlTop(x, logo) {
+    const g = x.createLinearGradient(0, 0, 0, 160);
+    g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, RW, 160);
+    logoBadge(x, logo, 64, 62, 34);
+    drawFitted(x, cfg.school.name || '', 112, 62, RW - 140, 28, '700', '#fff', 'left', 16);
+  }
+  // The words for this scene slide up in a maroon ribbon
+  function hlRibbon(x, text, t) {
+    if (!text) return;
+    const k = ease((t - 0.15) / 0.45);
+    if (k <= 0) return;
+    x.save(); x.globalAlpha = k; x.translate(0, (1 - k) * 40);
+    const by = RH * 0.83;
+    x.fillStyle = 'rgba(62,13,13,.9)'; rr(x, 36, by, RW - 72, 110, 22); x.fill();
+    x.fillStyle = GOLD; x.fillRect(60, by + 12, 6, 86);
+    const lines = wrap2(x, text, RW - 150, 34, '700');
+    lines.forEach((l, i) => drawFitted(x, l, 84, by + (lines.length > 1 ? 36 + i * 40 : 55), RW - 150, 34, '700', '#fff', 'left', 18));
+    x.restore();
+  }
+  function hlPhoto(x, ph, t, d, idx, logo, text) {
+    x.drawImage(ph.bg, 0, 0);
+    const img = ph.img;
+    const boxW = RW - 48, boxH = RH * 0.66, boxY = RH * 0.13;
+    const z = 1 + 0.07 * (t / d);
+    const pan = (idx % 2 ? -1 : 1) * 18 * (t / d - 0.5);
+    const s = Math.min(boxW / img.width, boxH / img.height) * z;
+    const w = img.width * s, h = img.height * s;
+    const fw = Math.min(w, boxW), fh = Math.min(h, boxH);
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 30;
+    rr(x, (RW - fw) / 2 - 6, boxY + (boxH - fh) / 2 - 6, fw + 12, fh + 12, 18); x.fillStyle = '#fff'; x.fill();
+    x.restore();
+    x.save();
+    rr(x, (RW - fw) / 2, boxY + (boxH - fh) / 2, fw, fh, 14); x.clip();
+    x.drawImage(img, (RW - w) / 2 + pan, boxY + (boxH - h) / 2, w, h);
+    x.restore();
+    hlTop(x, logo);
+    hlRibbon(x, text, t);
+  }
+  function hlClip(x, v, t, logo, text) {
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (vh / vw >= 1.3) {                                   // a phone held upright: fill the whole screen
+      const s = Math.max(RW / vw, RH / vh), w = vw * s, h = vh * s;
+      x.drawImage(v, (RW - w) / 2, (RH - h) * 0.45, w, h);
+    } else {                                                // a sideways video: framed in the middle, nothing cut
+      const g = x.createRadialGradient(RW / 2, RH * 0.45, 60, RW / 2, RH * 0.45, RH * 0.8);
+      g.addColorStop(0, MAROON); g.addColorStop(1, MAROON_DARK);
+      x.fillStyle = g; x.fillRect(0, 0, RW, RH);
+      let s = (RW - 32) / vw; if (vh * s > RH * 0.62) s = RH * 0.62 / vh;
+      const w = vw * s, h = vh * s, X = (RW - w) / 2, Y = RH * 0.46 - h / 2;
+      x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 26;
+      rr(x, X - 5, Y - 5, w + 10, h + 10, 16); x.fillStyle = '#fff'; x.fill(); x.restore();
+      x.save(); rr(x, X, Y, w, h, 12); x.clip(); x.drawImage(v, X, Y, w, h); x.restore();
+    }
+    hlTop(x, logo);
+    hlRibbon(x, text, t);
+  }
+  function hlOutro(x, t, logo, end, festival) {
+    const g = x.createLinearGradient(0, 0, 0, RH);
+    g.addColorStop(0, MAROON_DARK); g.addColorStop(1, MAROON);
+    x.fillStyle = g; x.fillRect(0, 0, RW, RH);
+    const k = ease(t / 0.7);
+    logoBadge(x, logo, RW / 2, RH * 0.3, 100 * (0.7 + 0.3 * k));
+    x.globalAlpha = ease((t - 0.2) / 0.6);
+    drawFitted(x, cfg.school.name || 'Our School', RW / 2, RH * 0.43, RW - 80, 44, '700', GOLD_LIGHT, 'center', 22);
+    if (cfg.school.city) drawFitted(x, cfg.school.city, RW / 2, RH * 0.48, RW - 80, 28, '500', SANDAL, 'center', 16);
+    x.globalAlpha = ease((t - 0.5) / 0.6);
+    const pill = end === 'thanks' ? '🙏 Thank you for watching'
+      : end === 'festival' ? '🪔 Happy ' + (festival || 'Festival') + '!'
+      : end === 'name' ? '' : '🎓 Admissions Open';
+    if (pill) {
+      x.fillStyle = GOLD; rr(x, RW / 2 - 260, RH * 0.56, 520, 84, 42); x.fill();
+      drawFitted(x, pill, RW / 2, RH * 0.56 + 43, 480, 36, '700', MAROON_DARK, 'center', 18);
+    }
+    if (cfg.school.phone) drawFitted(x, '📞 ' + cfg.school.phone, RW / 2, RH * (pill ? 0.68 : 0.58), RW - 80, 38, '600', '#fff', 'center', 20);
+    if (end === 'admission' || !end) drawFitted(x, 'Tap the link in our bio to enquire', RW / 2, RH * 0.75, RW - 80, 28, '500', SANDAL, 'center', 16);
+    x.globalAlpha = 1;
+  }
+  async function hlDecode(src) {
+    let buf;
+    if (src instanceof ArrayBuffer) buf = src.slice(0);
+    else { const r = await fetch(src); if (!r.ok) throw new Error('Could not load the music.'); buf = await r.arrayBuffer(); }
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    try { return await ac.decodeAudioData(buf); }
+    finally { try { ac.close(); } catch (e) {} }
+  }
+  async function probeVideo(file) {
+    const o = await openVideo(file);
+    const v = o.v;
+    try {
+      const dur = v.duration;
+      if (!isFinite(dur) || dur <= 0) throw new Error('This video could not be read (its length is unknown). Please try another video.');
+      if (!v.videoWidth || !v.videoHeight) throw new Error('This file has no picture. Please choose a video.');
+      await seekTo(v, Math.max(0, Math.min(dur - 0.05, Math.min(1.5, dur * 0.3))));
+      return { duration: dur, width: v.videoWidth, height: v.videoHeight, thumb: stillFrom(v, v.videoWidth, v.videoHeight) };
+    } finally { closeVideo(o); }
+  }
+
+  async function highlights(items, opts) {
+    opts = opts || {};
+    const onProgress = opts.onProgress || function () {};
+    items = (items || []).filter(Boolean);
+    if (!items.length) throw new Error('Please add at least one video clip or photo.');
+    for (const it of items) if (it.kind === 'clip' && !(it.end - it.start >= 1)) throw new Error('Each video part must be at least 1 second long.');
+    const dur = hlSeconds(items);
+    if (dur > HL_MAX + 0.5) throw new Error('This reel would be ' + Math.round(dur) + ' seconds long. A reel can be at most ' + HL_MAX + ' seconds — use shorter parts of the videos, or fewer photos.');
+    const hasClip = items.some(it => it.kind === 'clip');
+    const sup0 = await reelSupport(false);
+    if (!sup0.ok) throw new Error(sup0.reason);
+    await fontsReady();
+    const logo = await getLogo();
+
+    // Sound first (so the video knows whether it has sound): music + the children's voices from each clip
+    onProgress(0, 'Getting the music and sound ready…');
+    let music = null;
+    if (opts.music) { try { music = await hlDecode(opts.music); } catch (e) { throw new Error('That music file could not be read. Please use an MP3, or choose another music.'); } }
+    const clipAudio = new Map();
+    if (opts.clipSound && hasClip) {
+      for (const it of items) {
+        if (it.kind !== 'clip' || clipAudio.has(it.file)) continue;
+        let ab = null; try { ab = await hlDecode(await it.file.arrayBuffer()); } catch (e) { ab = null; }   // no sound in this video
+        clipAudio.set(it.file, ab);
+      }
+    }
+    const anySound = !!music || [...clipAudio.values()].some(Boolean);
+    let acodec = null;
+    if (anySound) {
+      const sup = await reelSupport(true);
+      if (!sup.ok) throw new Error(sup.reason);
+      acodec = await pickAudioCodec();
+    }
+
+    onProgress(2, 'Loading photos…');
+    const prep = [];
+    for (const it of items) prep.push(it.kind === 'photo' ? preparePhoto(await loadImg(it.src)) : null);
+
+    const canvas = document.createElement('canvas'); canvas.width = RW; canvas.height = RH;
+    const x = canvas.getContext('2d');
+    const prev = document.createElement('canvas'); prev.width = RW; prev.height = RH;
+    const px = prev.getContext('2d');
+    let hasPrev = false;
+
+    const vcodec = await pickVideoCodec();
+    const muxer = new Mp4Muxer.Muxer({
+      target: new Mp4Muxer.ArrayBufferTarget(),
+      video: { codec: vcodec.startsWith('avc') ? 'avc' : 'vp9', width: RW, height: RH, frameRate: FPS },
+      audio: acodec ? { codec: acodec.startsWith('mp4a') ? 'aac' : 'opus', numberOfChannels: 2, sampleRate: 44100 } : undefined,
+      fastStart: 'in-memory',
+      firstTimestampBehavior: 'offset'
+    });
+    let encErr = null, lastTs = -1, lastKey = -10;
+    const venc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { encErr = e; } });
+    venc.configure({ codec: vcodec, width: RW, height: RH, bitrate: 2500000, framerate: FPS,
+      ...(vcodec.startsWith('avc') ? { avc: { format: 'avc' } } : {}) });
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const pct = (t) => Math.min(86, 4 + Math.round(t / dur * 82));
+    function put(tsec) {
+      const ts = Math.round(tsec * 1e6);
+      if (ts <= lastTs) return false;
+      const key = tsec - lastKey >= 2;
+      const fr = new VideoFrame(canvas, { timestamp: ts, duration: Math.round(1e6 / FPS) });
+      venc.encode(fr, { keyFrame: key }); fr.close();
+      if (key) lastKey = tsec;
+      lastTs = ts;
+      return true;
+    }
+    function fadeFromPrev(t) {                         // the last picture of the scene before melts away
+      if (hasPrev && t < HL_FADE) { x.globalAlpha = 1 - t / HL_FADE; x.drawImage(prev, 0, 0); x.globalAlpha = 1; }
+    }
+    function keepPrev() { px.drawImage(canvas, 0, 0); hasPrev = true; }
+
+    async function fixedScene(len, draw, cursor) {
+      const n = Math.round(len * FPS);
+      for (let f = 0; f < n; f++) {
+        if (encErr) throw new Error('Video making failed: ' + encErr.message);
+        const t = f / FPS;
+        x.save(); draw(x, t, len); x.restore();
+        fadeFromPrev(t);
+        put(cursor + t);
+        while (venc.encodeQueueSize > 8) await sleep(5);
+        if (f % 15 === 0) { onProgress(pct(cursor + t), 'Making the reel… ' + Math.round((cursor + t) / dur * 100) + '%'); await sleep(0); }
+      }
+      keepPrev();
+    }
+
+    async function clipScene(it, no, cursor) {
+      const len = it.end - it.start;
+      const o = await openVideo(it.file);
+      const v = o.v;
+      try {
+        if (!v.videoWidth) throw new Error('Video ' + no + ' has no picture.');
+        await seekTo(v, it.start);
+        let lastT = -1, count = 0, lastMove = Date.now();
+        await new Promise((ok, bad) => {
+          let finished = false;
+          const end = (err) => { if (finished) return; finished = true; clearInterval(watch); document.removeEventListener('visibilitychange', wake); try { v.pause(); } catch (e) {} err ? bad(err) : ok(); };
+          const wake = () => { if (!document.hidden && v.paused && !v.ended) v.play().catch(() => {}); };
+          document.addEventListener('visibilitychange', wake);
+          const draw = (m) => {
+            if (encErr) return end(new Error('Video making failed: ' + encErr.message));
+            const lt = m - it.start;
+            if (lt >= len - 0.001) return end();
+            if (lt < -0.08) return;
+            const t = Math.max(0, lt);
+            if (lastT >= 0 && t - lastT < 1 / FPS - 0.004) return;
+            x.save(); hlClip(x, v, t, logo, it.line); x.restore();
+            fadeFromPrev(t);
+            if (venc.encodeQueueSize < 40 && put(cursor + t)) count++;    // a slow phone drops a picture rather than falling behind
+            lastT = t; lastMove = Date.now();
+            if (count % 15 === 0) onProgress(pct(cursor + t), 'Making the reel… video ' + no + ' (keep this screen open)');
+          };
+          v.onended = () => end();
+          v.onerror = () => end(new Error('Video ' + no + ' stopped while being prepared. Please try again.'));
+          const watch = setInterval(() => {
+            if (v.currentTime >= it.end - 0.01) return end();
+            if (v.paused && !v.ended && !document.hidden) v.play().catch(() => {});
+            if (Date.now() - lastMove > (document.hidden ? 120000 : 15000)) end(new Error('Video ' + no + ' stopped while being prepared. Keep this screen open and try again.'));
+          }, 500);
+          if (v.requestVideoFrameCallback) {
+            const tick = (now, m) => { if (finished) return; draw(m.mediaTime); if (!finished) v.requestVideoFrameCallback(tick); };
+            v.requestVideoFrameCallback(tick);
+          } else {
+            const tick = () => { if (finished) return; draw(v.currentTime); if (!finished) requestAnimationFrame(tick); };
+            requestAnimationFrame(tick);
+          }
+          v.play().catch(e => end(new Error('Video ' + no + ' could not be played here: ' + e.message)));
+        });
+        if (count < Math.min(5, len * 3)) throw new Error('Video ' + no + ' could not be prepared (too few pictures came through). Keep this screen open and try again.');
+        keepPrev();
+      } finally { closeVideo(o); }
+    }
+
+    // ── the pictures, scene by scene ──
+    const clipTimes = [];
+    let cursor = 0, clipNo = 0;
+    await fixedScene(HL_INTRO, (c, t, d) => drawIntro(c, t, d, logo, opts.title, opts.dateText), cursor);
+    cursor += HL_INTRO;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.kind === 'clip') {
+        clipNo++;
+        await clipScene(it, clipNo, cursor);
+        clipTimes.push({ it, at: cursor });
+        cursor += it.end - it.start;
+      } else {
+        const ph = prep[i];
+        await fixedScene(HL_PHOTO, (c, t, d) => hlPhoto(c, ph, t, d, i, logo, it.line || ''), cursor);
+        cursor += HL_PHOTO;
+      }
+    }
+    await fixedScene(HL_OUTRO, (c, t) => hlOutro(c, t, logo, opts.end || 'admission', opts.festival), cursor);
+    cursor += HL_OUTRO;
+    await venc.flush(); venc.close();
+    if (encErr) throw new Error('Video making failed: ' + encErr.message);
+
+    // ── the sound: music (quieter while a video plays) + each video's own sound ──
+    if (acodec) {
+      onProgress(88, 'Adding the music and sound…');
+      const total = Math.ceil(cursor * 44100);
+      const off = new OfflineAudioContext(2, total, 44100);
+      const voiced = clipTimes.filter(c => clipAudio.get(c.it.file));
+      if (music) {
+        const s = off.createBufferSource(); s.buffer = music; s.loop = music.duration < cursor;
+        const mg = off.createGain();
+        const pts = [[0, 0], [0.4, 0.9]];
+        for (const c of voiced) {
+          const len = c.it.end - c.it.start;
+          pts.push([c.at - 0.3, 0.9], [c.at, 0.2], [c.at + len, 0.2], [c.at + len + 0.3, 0.9]);
+        }
+        pts.push([cursor - 1.8, 0.9], [cursor, 0]);
+        pts.sort((a, b) => a[0] - b[0]);
+        let lastP = -1;
+        pts.forEach(([t, val], i) => {
+          t = Math.max(0, Math.min(cursor, t));
+          if (t <= lastP) t = lastP + 0.001;
+          if (i === 0) mg.gain.setValueAtTime(val, t); else mg.gain.linearRampToValueAtTime(val, t);
+          lastP = t;
+        });
+        s.connect(mg); mg.connect(off.destination); s.start(0);
+      }
+      for (const c of voiced) {
+        const ab = clipAudio.get(c.it.file);
+        const len = c.it.end - c.it.start;
+        if (c.it.start >= ab.duration) continue;
+        const src = off.createBufferSource(); src.buffer = ab;
+        const cg = off.createGain();
+        cg.gain.setValueAtTime(0, c.at); cg.gain.linearRampToValueAtTime(1, c.at + 0.2);
+        cg.gain.setValueAtTime(1, c.at + Math.max(0.25, len - 0.25)); cg.gain.linearRampToValueAtTime(0, c.at + len);
+        src.connect(cg); cg.connect(off.destination);
+        src.start(c.at, c.it.start, Math.min(len, ab.duration - c.it.start));
+      }
+      const audio = await off.startRendering();
+      const aenc = new AudioEncoder({ output: (chunk, meta) => muxer.addAudioChunk(chunk, meta), error: e => { encErr = e; } });
+      aenc.configure({ codec: acodec, sampleRate: 44100, numberOfChannels: 2, bitrate: 128000 });
+      const L = audio.getChannelData(0), R = audio.getChannelData(1);
+      const N = 1024;
+      for (let i = 0; i < audio.length; i += N) {
+        const n = Math.min(N, audio.length - i);
+        const data = new Float32Array(n * 2);
+        data.set(L.subarray(i, i + n), 0); data.set(R.subarray(i, i + n), n);
+        const ad = new AudioData({ format: 'f32-planar', sampleRate: 44100, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / 44100), data });
+        aenc.encode(ad); ad.close();
+      }
+      await aenc.flush(); aenc.close();
+      if (encErr) throw new Error('Adding the sound failed: ' + encErr.message);
+    }
+    muxer.finalize();
+    onProgress(100, 'Reel ready');
+    return { blob: new Blob([muxer.target.buffer], { type: 'video/mp4' }), seconds: cursor, sound: !!acodec };
+  }
+
   window.SD = {
     init(o) { cfg = Object.assign(cfg, o || {}); if (o && 'logoUrl' in o) logoImg = null; },
     framed, collage, reel, reelSupport, clip, CLIP_MAX_SECONDS, frames, REEL_W: RW, REEL_H: RH,
+    highlights, probeVideo, hlSeconds, HL_MAX,
     MUSIC: [
       { id: 'happy-morning', name: '☀️ Happy Morning (upbeat)' },
       { id: 'festival-joy', name: '🪔 Festival Joy (Indian festive)' },

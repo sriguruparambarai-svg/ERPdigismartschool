@@ -15,6 +15,8 @@
 //             uploads the finished MP4 straight to storage — too big for this door)
 //   clip_url  {}                                   → { ok, upload_url, public_url }  (a class video from
 //             teachers or the principal — shrunk and given the logo in the browser first)
+//   scene_lines { images[], kinds[], note?, class_name? } → { ok, title, lines[] }  (Highlights Reel: AI
+//             suggests the short words shown on each scene; the principal edits them — principal / admin only)
 //   create    { class_name, note, photos[], checked, video?, video_seconds? }  → { ok, row }
 //             video posts: photos[] are 4 still pictures from the video, for the AI and the list
 //             teacher upload → status 'photos' (no AI); principal upload → AI writes it → 'draft'
@@ -203,6 +205,62 @@ async function writeCaption(post, school, settings, hint) {
   throw new Error(lastErr || 'AI is not available right now.');
 }
 
+// ── AI: short words for each scene of a Highlights Reel (Dec 2026) ──
+async function sceneLines(images, kinds, school, note, cls) {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error('AI key not configured (ANTHROPIC_API_KEY in Vercel).');
+  const n = images.length;
+  const content = [];
+  images.forEach((img, i) => {
+    content.push({ type: 'text', text: 'Scene ' + (i + 1) + ' (' + (kinds[i] === 'clip' ? 'a picture from a short video clip' : 'a photo') + '):' });
+    content.push(img);
+  });
+  content.push({ type: 'text', text:
+    'These ' + n + ' scenes, in this order, make one short Instagram Reel for a school in Tamil Nadu, India.\n'
+    + 'School: ' + (school.name || 'our school') + (school.city ? ', ' + school.city : '') + '\n'
+    + 'Class: ' + (cls || 'whole school') + '\n'
+    + (note ? 'What the school says happened: ' + note + '\n' : '')
+    + '\nWrite the words shown on screen over each scene, in English.\n'
+    + 'Rules:\n'
+    + '- 2 to 6 words per scene, at most 40 characters, like a proud, happy school Reel (e.g. "Ready, steady, go! 🏃", "Little scientists at work").\n'
+    + '- Every scene gets different words; together they tell the event from start to finish.\n'
+    + '- Only what is really visible or what the school said. Never invent prizes, ranks, numbers or names.\n'
+    + '- Never name or identify a child, never mention a child\'s looks.\n'
+    + '- At most one emoji per scene, and not on every scene.\n'
+    + '- No religious, political or medical claims.\n'
+    + '- title: 2 to 5 words for the opening screen, naming the event.\n'
+    + '\nReply with ONLY this JSON, no other text (lines must have exactly ' + n + ' items):\n'
+    + '{"title":"","lines":["..."]}'
+  });
+  let lastErr = '';
+  for (const model of AI_MODELS) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model, max_tokens: 1200, messages: [{ role: 'user', content }] })
+      });
+      const raw = await r.text();
+      if (!r.ok) {
+        lastErr = 'AI error ' + r.status + ': ' + raw.slice(0, 200);
+        if (r.status === 404 || /model/i.test(raw)) break;      // try the next model
+        throw new Error(lastErr);
+      }
+      let data; try { data = JSON.parse(raw); } catch (e) { throw new Error('AI reply could not be read.'); }
+      const text = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+      const m = text.match(/\{[\s\S]*\}/);
+      let out = null;
+      if (m) { try { out = JSON.parse(m[0]); } catch (e) { out = null; } }
+      if (!out || !Array.isArray(out.lines)) { lastErr = 'The AI did not return the words. Please press the button again.'; continue; }
+      const lines = [];
+      for (let i = 0; i < n; i++) lines.push(str(out.lines[i], 45));
+      return { title: str(out.title, 50), lines };
+    }
+    if (lastErr && !/^AI error/.test(lastErr)) throw new Error(lastErr);
+  }
+  throw new Error(lastErr || 'AI is not available right now.');
+}
+
 async function getSettings(sid) {
   const rows = (await sb('GET', 'social_settings?school_id=eq.' + encodeURIComponent(sid) + '&select=*&limit=1')) || [];
   const s = rows[0] || {};
@@ -339,6 +397,23 @@ module.exports = async (req, res) => {
       const up = await storePhoto(buf, path);
       if (!up.ok) return res.status(500).json({ ok: false, error: 'Could not store the photo: ' + up.raw.slice(0, 200) });
       return res.status(200).json({ ok: true, url: publicUrl(path) });
+    }
+
+    if (action === 'scene_lines') {
+      if (level !== 'full') return res.status(403).json({ ok: false, error: 'Only the principal / admin can do this.' });
+      const list = Array.isArray(body.images) ? body.images.slice(0, 17) : [];
+      if (!list.length) return res.status(400).json({ ok: false, error: 'Please add video clips or photos first.' });
+      if (list.length > 16) return res.status(400).json({ ok: false, error: 'A reel can have at most 16 scenes.' });
+      const imgs = [];
+      for (const d of list) {
+        const m = String(d || '').match(/^data:image\/(jpeg|jpg|png);base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return res.status(400).json({ ok: false, error: 'Only pictures can be sent to the AI.' });
+        if (m[2].length > 400 * 1024) return res.status(400).json({ ok: false, error: 'One of the pictures is too large.' });
+        imgs.push({ type: 'image', source: { type: 'base64', media_type: m[1] === 'png' ? 'image/png' : 'image/jpeg', data: m[2] } });
+      }
+      const kinds = (Array.isArray(body.kinds) ? body.kinds : []).map(k => k === 'clip' ? 'clip' : 'photo');
+      const out = await sceneLines(imgs, kinds, school, str(body.note, 200), str(body.class_name, 40));
+      return res.status(200).json({ ok: true, title: out.title, lines: out.lines });
     }
 
     if (action === 'create') {
