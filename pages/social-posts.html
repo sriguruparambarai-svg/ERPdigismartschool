@@ -14,6 +14,7 @@
 <script src="../js/daily-posters.js"></script>
 <script src="../js/school-posters.js"></script>
 <script src="../js/highlights-reel.js"></script>
+<script src="../js/trim-bar.js"></script>
 <style>
 .btn-wa{background:#1E8E3E;color:#fff;border:0}.btn-wa:hover{background:#17752F}
 .style-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:10px;background:#FDF8F0;border:1px solid var(--border);border-radius:10px}
@@ -170,7 +171,7 @@ textarea.form-control{font-family:inherit}
                 <input type="file" id="n-vfile" accept="video/*" class="form-control" style="max-width:300px">
                 <button class="btn btn-secondary btn-sm" onclick="clearClip()">Clear video</button>
               </div>
-              <div class="help" style="margin-top:6px">One video, up to 60 seconds. The school logo is added on this phone / computer before sending — a 1-minute video takes about a minute. <b>Keep this screen open</b> while it is prepared.</div>
+              <div class="help" style="margin-top:6px">One video, up to 60 seconds — if it is longer, you drag to choose the part to post (no need to trim on the phone). The school logo is added on this phone / computer before sending — a 1-minute video takes about a minute. <b>Keep this screen open</b> while it is prepared.</div>
               <div class="progress hidden" id="n-vbar"><span id="n-vfill"></span></div>
               <div class="help" id="n-vstatus" style="margin-top:6px"></div>
               <div id="n-vprev" style="margin-top:10px"></div>
@@ -477,6 +478,7 @@ function setNewMode(m) {
 }
 function clearClip() {
   if (clipBusy) return;
+  closeTrim();
   clipOut = null;
   if (clipPreviewUrl) { URL.revokeObjectURL(clipPreviewUrl); clipPreviewUrl = ''; }
   document.getElementById('n-vprev').innerHTML = '';
@@ -487,6 +489,37 @@ async function handleClip(f) {
   if (!/^video\//.test(f.type) && !/\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name)) { showToast('⚠️ ' + f.name + ' is not a video.', 'error'); return; }
   if (f.size > 700 * 1024 * 1024) { showToast('⚠️ That video file is too big. Please choose a video of 60 seconds or less.', 'error'); return; }
   clearClip();
+  // ✂️ Dec 2026: a video longer than 60 seconds opens the trim bar instead of being turned away
+  let dur = 0;
+  try { dur = (await SD.probeVideo(f)).duration; }
+  catch (err) { showToast('⚠️ ' + err.message, 'error'); return; }
+  const maxS = SD.CLIP_MAX_SECONDS;
+  if (dur > maxS + 0.5) {
+    if (!window.TB) { showToast('⚠️ This video is ' + Math.round(dur) + ' seconds long. Videos can be at most ' + maxS + ' seconds — please trim it on the phone first.', 'error'); return; }
+    if (dur > 600.5) { showToast('⚠️ This video is ' + Math.round(dur / 60) + ' minutes long. Please choose a video under 10 minutes, or trim it on the phone first.', 'error'); return; }
+    openTrim(f, dur, 0, maxS, 'This video is ' + clipLen(dur) + ' long. Drag the gold handles to choose the part to post (at most ' + maxS + ' seconds), then press ✂️ Use this part.');
+    return;
+  }
+  return prepareClip(f, null, dur);
+}
+let trimBar = null;
+function clipLen(t) { const m = Math.floor(t / 60), x = Math.round(t - m * 60); return m ? m + ' min ' + x + ' s' : x + ' seconds'; }
+function closeTrim() { if (trimBar) { trimBar.destroy(); trimBar = null; } }
+function openTrim(f, dur, s, e, msg) {
+  closeTrim();
+  trimBar = TB.create(f, { duration: dur, start: s, end: e, maxLen: SD.CLIP_MAX_SECONDS, minLen: 2 });
+  const box = document.getElementById('n-vprev');
+  box.innerHTML = '<div class="help" style="font-weight:600;color:var(--maroon)">' + esc(msg) + '</div>';
+  box.appendChild(trimBar.el);
+  const b = document.createElement('button');
+  b.className = 'btn btn-gold btn-sm'; b.style.marginTop = '10px'; b.textContent = '✂️ Use this part';
+  b.onclick = () => { const part = trimBar.get(); closeTrim(); prepareClip(f, part, dur); };
+  box.appendChild(b);
+  document.getElementById('n-vstatus').textContent = '';
+}
+async function prepareClip(f, part, dur) {
+  if (!f || clipBusy) return;
+  clearClip();
   clipBusy = true;
   const bar = document.getElementById('n-vbar'), fill = document.getElementById('n-vfill'), st = document.getElementById('n-vstatus');
   const go = document.getElementById('n-go');
@@ -494,11 +527,13 @@ async function handleClip(f) {
   try {
     const out = await SD.clip(f, {
       corner: logoUrl ? settings.logo_corner : 'off',
+      start: part ? part.start : undefined, end: part ? part.end : undefined,
       onProgress: (pc, msg) => { fill.style.width = pc + '%'; st.textContent = msg; }
     });
     if (!out.blob) {
       // This browser cannot remake videos: send the original as it is, if Instagram can take it
       const mb = Math.round(f.size / 1048576);
+      if (part) throw new Error(out.reason + ' This phone cannot cut videos. Please use Google Chrome on an Android phone or a laptop, or trim the video on the phone first.');
       if (!/mp4/i.test(f.type) && !/\.mp4$/i.test(f.name)) throw new Error(out.reason + ' Please use Google Chrome on an Android phone or a laptop.');
       if (f.size > 50 * 1024 * 1024) throw new Error(out.reason + ' This video (' + mb + ' MB) is too big to send as it is. Please use Google Chrome on an Android phone or a laptop.');
       out.blob = f; out.noLogo = true;
@@ -509,8 +544,15 @@ async function handleClip(f) {
     if (out.noLogo) notes.push('⚠️ this phone could not add the logo — the video is sent as it is');
     else if (logoUrl && settings.logo_corner !== 'off') notes.push('school logo added');
     if (!out.sound) notes.push('⚠️ no sound found in this video');
+    if (part) notes.push('✂️ part of the video');
     document.getElementById('n-vprev').innerHTML = '<video class="vid" src="' + clipPreviewUrl + '" controls playsinline></video>'
       + '<div class="help" style="margin-top:6px">' + esc(notes.join(' · ')) + '</div>';
+    if (window.TB && dur > 4) {
+      const tb = document.createElement('button');
+      tb.className = 'btn btn-secondary btn-sm'; tb.style.marginTop = '8px'; tb.textContent = '✂️ Trim this video';
+      tb.onclick = () => { if (clipBusy) return; clearClip(); openTrim(f, dur, part ? part.start : 0, part ? part.end : Math.min(dur, SD.CLIP_MAX_SECONDS), 'Drag the gold handles to choose the part to post, then press ✂️ Use this part.'); };
+      document.getElementById('n-vprev').appendChild(tb);
+    }
     st.textContent = '✓ Video ready. Check it, then press the button below.';
   } catch (err) {
     clipOut = null;

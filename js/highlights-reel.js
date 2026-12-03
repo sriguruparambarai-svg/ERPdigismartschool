@@ -11,6 +11,7 @@
   const MAX_CLIPS = 6, MAX_PHOTOS = 10, DEF_CLIP = 6, MIN_CLIP = 1.5, MAX_SOURCE_SECONDS = 180;
   let items = [];            // { id, kind:'clip'|'photo', thumb, src?, file?, dur?, start?, end?, line }
   let built = false, busy = false, out = null, outUrl = '', ownMusic = null, nextId = 1;
+  const bars = new Map();     // ✂️ trim bar per clip (js/trim-bar.js), kept while the list is redrawn
   const $ = id => document.getElementById(id);
   const r1 = n => Math.round(n * 10) / 10;
   const maxSeconds = () => (window.SD && SD.HL_MAX) || 60;
@@ -27,7 +28,7 @@
       +   '<span class="help" id="hl-count"></span>'
       + '</div>'
       + '<div class="help" style="margin-top:6px">Up to ' + MAX_CLIPS + ' video clips and ' + MAX_PHOTOS + ' photos from one event, in one reel of up to ' + maxSeconds() + ' seconds. '
-      +   'For each video, choose which seconds to use — 4 to 8 seconds each looks best. Use ▲ ▼ to change the order.</div>'
+      +   'For each video, drag the gold handles to choose the part to use — 4 to 8 seconds each looks best. Use ▲ ▼ to change the order.</div>'
       + '<div id="hl-list" style="margin-top:10px"></div>'
       + '<div class="style-row">'
       +   '<button class="btn btn-secondary btn-sm" id="hl-ai" onclick="HL.aiLines()">✨ AI: write the words</button>'
@@ -61,19 +62,26 @@
 
   function render() {
     if (!built) return;
+    renderCount();
+    renderList();
+  }
+  function renderCount() {
     const nC = items.filter(i => i.kind === 'clip').length, nP = items.length - nC;
     const s = seconds(), over = items.length && s > maxSeconds() + 0.5;
     $('hl-count').innerHTML = items.length
       ? nC + ' video' + (nC === 1 ? '' : 's') + ' · ' + nP + ' photo' + (nP === 1 ? '' : 's') + ' · '
         + '<b style="color:' + (over ? '#A32D2D' : 'inherit') + '">about ' + Math.round(s) + ' seconds</b>' + (over ? ' — too long (max ' + maxSeconds() + ')' : '')
       : 'Nothing added yet';
+  }
+  function renderList() {
     $('hl-list').innerHTML = items.map((it, i) => {
       const clip = it.kind === 'clip';
       return '<div style="display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid var(--border);border-radius:10px;margin-bottom:8px;background:#fff">'
         + '<img src="' + it.thumb + '" alt="" style="width:62px;height:94px;object-fit:cover;border-radius:6px;flex:none;background:#F5F1EA">'
         + '<div style="flex:1;min-width:0">'
         +   '<div style="font-size:12px;font-weight:700;margin-bottom:4px">' + (i + 1) + '. ' + (clip ? '🎥 Video (' + Math.round(it.dur) + ' s long)' : '📷 Photo') + '</div>'
-        +   (clip ? '<div class="help" style="margin-bottom:6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">Use from '
+        +   (clip && window.TB ? '<div id="hl-tb-' + it.id + '" style="margin-bottom:8px"></div>' : '')
+        +   (clip && !window.TB ? '<div class="help" style="margin-bottom:6px;display:flex;gap:5px;align-items:center;flex-wrap:wrap">Use from '
               + '<input type="number" class="form-control" style="width:72px;padding:4px 6px" step="0.5" min="0" max="' + r1(it.dur) + '" value="' + r1(it.start) + '" onchange="HL.setTime(' + it.id + ',\'start\',this.value)">'
               + ' to <input type="number" class="form-control" style="width:72px;padding:4px 6px" step="0.5" min="0" max="' + r1(it.dur) + '" value="' + r1(it.end) + '" onchange="HL.setTime(' + it.id + ',\'end\',this.value)">'
               + ' seconds → <b>' + r1(it.end - it.start) + ' s</b></div>' : '')
@@ -85,6 +93,19 @@
         +   '<button class="btn btn-secondary btn-sm" title="Remove" onclick="HL.remove(' + it.id + ')">✕</button>'
         + '</div></div>';
     }).join('');
+    // put each clip's trim bar back in its place (made once per clip)
+    for (const it of items) {
+      if (it.kind !== 'clip' || !window.TB) continue;
+      const slot = $('hl-tb-' + it.id); if (!slot) continue;
+      let b = bars.get(it.id);
+      if (!b) {
+        b = TB.create(it.file, { duration: it.dur, start: it.start, end: it.end, minLen: MIN_CLIP, maxLen: 30,
+          onChange: (st, en) => { it.start = st; it.end = en; stale(); renderCount(); } });
+        bars.set(it.id, b);
+      }
+      slot.appendChild(b.el);
+    }
+    for (const [id, b] of bars) if (!items.some(i => i.id === id)) { b.destroy(); bars.delete(id); }
   }
 
   // Anything changed after the reel was made → it must be made again

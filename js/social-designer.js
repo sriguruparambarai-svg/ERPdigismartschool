@@ -407,7 +407,8 @@
   }
 
   // ── 4. Class video (teacher / principal upload): shrink to Reel size, add the school logo, keep the sound ──
-  // SD.clip(file, { corner, onProgress }) → { blob, frames[4 JPEG data URLs], seconds, width, height, sound }
+  // SD.clip(file, { corner, onProgress, start?, end? }) → { blob, frames[4 JPEG data URLs], seconds, width, height, sound }
+  //   start / end (seconds, Dec 2026): use only that part of the video (✂️ trim inside the app)
   //   blob is null (with .reason) when this browser cannot remake videos — the page may then send the original.
   // The video plays once, hidden, at normal speed, so a 60-second video takes about a minute.
   const CLIP_MAX_SECONDS = 60, CLIP_FPS = 30, CLIP_BITRATE = 3000000;
@@ -484,12 +485,13 @@
       v.currentTime = t;
     });
   }
-  async function stills(v, dur, W, H) {
+  async function stills(v, dur, W, H, from) {
     const out = [];
-    for (const f of [0.1, 0.35, 0.6, 0.85]) { await seekTo(v, Math.max(0, Math.min(dur - 0.05, dur * f))); out.push(stillFrom(v, W, H)); }
+    from = from || 0;
+    for (const f of [0.1, 0.35, 0.6, 0.85]) { await seekTo(v, Math.max(0, Math.min(from + dur - 0.05, from + dur * f))); out.push(stillFrom(v, W, H)); }
     return out;
   }
-  async function clipAudio(file, seconds) {
+  async function clipAudio(file, seconds, from) {
     try {
       const buf = await file.arrayBuffer();
       const ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -497,7 +499,7 @@
       try { audio = await ac.decodeAudioData(buf); } finally { try { ac.close(); } catch (e) {} }
       const len = Math.max(1, Math.ceil(seconds * 44100));
       const off = new OfflineAudioContext(2, len, 44100);
-      const n = off.createBufferSource(); n.buffer = audio; n.connect(off.destination); n.start(0);
+      const n = off.createBufferSource(); n.buffer = audio; n.connect(off.destination); n.start(0, Math.min(from || 0, Math.max(0, audio.duration - 0.01)));
       return await off.startRendering();
     } catch (e) { return null; }     // no sound in the video, or it could not be read
   }
@@ -510,22 +512,25 @@
     const o = await openVideo(file);
     const v = o.v;
     try {
-      const dur = v.duration;
-      if (!isFinite(dur) || dur <= 0) throw new Error('This video could not be read (its length is unknown). Please try another video.');
+      const full = v.duration;
+      if (!isFinite(full) || full <= 0) throw new Error('This video could not be read (its length is unknown). Please try another video.');
+      const st0 = Math.max(0, Math.min(Number(opts.start) || 0, full - 0.5));          // ✂️ the chosen part (whole video if none)
+      const en0 = opts.end != null ? Math.max(st0 + 0.5, Math.min(Number(opts.end), full)) : full;
+      const dur = en0 - st0;
       if (dur > maxS + 0.5) throw new Error('This video is ' + Math.round(dur) + ' seconds long. Videos can be at most ' + maxS + ' seconds — please trim it on the phone first (open the video → Edit → trim), then choose it again.');
       if (!v.videoWidth || !v.videoHeight) throw new Error('This file has no picture. Please choose a video.');
       const { W, H } = clipSize(v.videoWidth, v.videoHeight);
       const sup = await clipSupport(W, H);
       if (!sup.ok) {
         onProgress(50, 'Taking pictures for the AI…');
-        const frames = await stills(v, dur, W, H);
+        const frames = await stills(v, dur, W, H, st0);
         return { blob: null, reason: sup.reason, frames, seconds: dur, width: W, height: H, sound: true };
       }
       const logo = opts.corner && opts.corner !== 'off' ? await getLogo() : null;
       const corner = opts.corner && opts.corner !== 'off' ? opts.corner : 'br';
 
       onProgress(3, 'Reading the sound…');
-      const audio = await clipAudio(file, dur);
+      const audio = await clipAudio(file, dur, st0);
 
       const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
       const x = canvas.getContext('2d');
@@ -542,10 +547,15 @@
         ...(sup.codec.startsWith('avc') ? { avc: { format: 'avc' } } : {}) });
 
       // Play once, hidden; every new picture → canvas → logo → encoder
-      const want = [0.1, 0.35, 0.6, 0.85].map(f => f * dur);
+      const want = [0.1, 0.35, 0.6, 0.85].map(f => f * dur);   // times inside the chosen part
       const frames = [];
       let lastT = -1, count = 0, lastMove = Date.now();
-      const draw = (t) => {
+      let stopNow = null;
+      const draw = (mt) => {
+        let t = mt - st0;                            // time inside the chosen part
+        if (t >= dur - 0.001 && st0 + dur < full - 0.05) { if (stopNow) stopNow(); return; }
+        if (t < -0.08) return;
+        if (t < 0) t = 0;
         if (encErr || t <= lastT || (lastT >= 0 && t - lastT < 1 / CLIP_FPS - 0.004)) return;
         x.drawImage(v, 0, 0, W, H);
         while (frames.length < want.length && t >= want[frames.length]) frames.push(stillFrom(canvas, W, H));
@@ -565,9 +575,11 @@
         const wake = () => { if (!document.hidden && v.paused && !v.ended) v.play().catch(() => {}); };
         document.addEventListener('visibilitychange', wake);
         v.onended = () => end();
+        stopNow = () => { try { v.pause(); } catch (e) {} end(); };
         v.onerror = () => end(new Error('The video stopped while being prepared. Please try again.'));
         const watch = setInterval(() => {
           if (encErr) return end(new Error('Video making failed: ' + encErr.message));
+          if (st0 + dur < full - 0.05 && v.currentTime >= en0 - 0.01) return stopNow();
           if (v.paused && !v.ended && !document.hidden) v.play().catch(() => {});
           if (Date.now() - lastMove > (document.hidden ? 120000 : 15000)) end(new Error('The video stopped while being prepared. Keep this screen open and try again.'));
         }, 1000);
@@ -578,7 +590,7 @@
           const tick = () => { draw(v.currentTime); if (!finished) requestAnimationFrame(tick); };
           requestAnimationFrame(tick);
         }
-        (v.currentTime > 0 ? seekTo(v, 0) : Promise.resolve()).catch(() => {}).then(() => v.play()).catch(e => end(new Error('The video could not be played here: ' + e.message)));
+        (v.currentTime !== st0 ? seekTo(v, st0) : Promise.resolve()).catch(() => {}).then(() => v.play()).catch(e => end(new Error('The video could not be played here: ' + e.message)));
       });
       if (encErr) throw new Error('Video making failed: ' + encErr.message);
       if (count < Math.min(10, dur * 5)) throw new Error('The video could not be prepared (too few pictures came through). Keep this screen open and try again.');
@@ -603,7 +615,7 @@
       muxer.finalize();
       // Pictures for the AI: any the playback skipped are taken now
       if (frames.length < want.length) {
-        const more = await stills(v, dur, W, H);
+        const more = await stills(v, dur, W, H, st0);
         while (frames.length < want.length) frames.push(more[frames.length]);
       }
       onProgress(100, 'Video ready');
