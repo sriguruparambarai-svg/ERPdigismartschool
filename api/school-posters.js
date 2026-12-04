@@ -39,6 +39,13 @@
 //   Files: social-posts/<school>/admission/settings.json and week-<Monday>.json · pictures: social-posts/admission-art/
 //   The poster's QR code opens the school's enquiry form (src=facebook), so those enquiries count in 📊 Results.
 //
+// Step E — 🎬 Ready reels (Dec 2026): the week's birthday posters, an exam's toppers posters, and the School Website's
+//   facility photos, each made into a short Reel in the browser (SD.highlights) — no AI cost.
+//   reels { exam_id? } → { ok, week, saved:{ birthday, toppers, admission }, adm:{ year, classes, in_season }, scenes[], enquiry_url }
+//   reel_url {}       → { ok, upload_url, public_url }   the browser sends the finished Reel straight to storage
+//   post { kind: 'reel_birthday' | 'reel_toppers' | 'reel_admission', video, video_seconds, data_url (cover), exam_id? }
+//     → saved "approved" with the video (one birthday reel and one admission reel a week, one toppers reel an exam)
+//
 // Same rules as Social Media Posts: has_social on, only the owner / full-access staff.
 // Env: SUPABASE_SERVICE_KEY (already set) · ANTHROPIC_API_KEY (notice words) · OPENAI_API_KEY (notice pictures)
 
@@ -47,6 +54,7 @@ const crypto = require('crypto');
 const SUPABASE_URL = 'https://nkfxrbumhjztmdyepygt.supabase.co';
 const BUCKET = 'social-posts';
 const MAX_POSTER_BYTES = 900 * 1024;
+const MAX_REEL_BYTES = 60 * 1024 * 1024;   // a 60-second Reel is ~20 MB
 
 function getServiceKey() { return process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; }
 function verifySessionToken(token) {
@@ -439,11 +447,70 @@ module.exports = async (req, res) => {
         enquiry_url: 'https://erp.digismartschool.com/enquiry.html?s=' + enc(sid) + '&src=facebook' });
     }
 
+    // ── Step E: 🎬 Ready reels ──
+    if (action === 'reels') {
+      const wk = weekKey();
+      const notes = { birthday: 'reel:birthday:' + wk, admission: 'reel:admission:' + wk };
+      let exam = null;
+      if (body.exam_id) exam = ((await sb('GET', 'exams?id=eq.' + enc(body.exam_id) + '&school_id=eq.' + enc(sid) + '&select=id&limit=1')) || [])[0] || null;
+      if (exam) notes.toppers = 'reel:toppers:' + exam.id;
+      const list = Object.values(notes);
+      const rows = (await sb('GET', 'social_posts?school_id=eq.' + enc(sid) + '&note=in.(' + list.map(n => '"' + n + '"').join(',') + ')'
+        + '&status=neq.rejected&select=id,note,status,scheduled_at,posted_at,own_video,photos')) || [];
+      const saved = {};
+      Object.keys(notes).forEach(k => { saved[k] = rows.find(r => r.note === notes[k]) || null; });
+      const as = admClean(await readJson(sid + '/admission/settings.json', null));
+      if (!as.year) as.year = defaultYear();
+      // Facility photos (with their names) and the other website photos, for the admission reel
+      const site = ((await sb('GET', 'school_sites?school_id=eq.' + enc(sid) + '&select=photos,facilities&limit=1').catch(() => [])) || [])[0] || {};
+      const base = SUPABASE_URL + '/storage/v1/object/public/' + BUCKET + '/' + sid + '/';
+      const okU = u => typeof u === 'string' && u.startsWith(base) && !/\s|\.\.|["'<>]/.test(u);
+      const scenes = [], seen = new Set();
+      (Array.isArray(site.facilities) ? site.facilities : []).forEach(f => {
+        if (f && okU(f.photo) && !seen.has(f.photo) && scenes.length < 10) { seen.add(f.photo); scenes.push({ url: f.photo, line: str(f.title, 40) }); }
+      });
+      (Array.isArray(site.photos) ? site.photos : []).forEach(u => {
+        if (okU(u) && !seen.has(u) && scenes.length < 10) { seen.add(u); scenes.push({ url: u, line: '' }); }
+      });
+      return res.status(200).json({ ok: true, week: wk, saved, adm: { year: as.year, classes: as.classes, in_season: inSeason(as) }, scenes,
+        enquiry_url: 'https://erp.digismartschool.com/enquiry.html?s=' + enc(sid) + '&src=facebook' });
+    }
+    if (action === 'reel_url') {
+      const path = sid + '/' + new Date().toISOString().slice(0, 7) + '/clip-' + crypto.randomUUID() + '.mp4';
+      const key = getServiceKey();
+      const r = await fetch(SUPABASE_URL + '/storage/v1/object/upload/sign/' + BUCKET + '/' + path, {
+        method: 'POST', headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: '{}'
+      });
+      const t = await r.text(); let d = null; try { d = JSON.parse(t); } catch (e) {}
+      const signed = d && (d.url || d.signedURL);
+      if (!r.ok || !signed) return res.status(500).json({ ok: false, error: 'Could not prepare the reel upload: ' + t.slice(0, 160) });
+      return res.status(200).json({ ok: true, upload_url: SUPABASE_URL + '/storage/v1' + signed, public_url: publicUrl(path) });
+    }
+
     // ── A finished poster → "Ready to Post" ──
     if (action === 'post') {
       const kind = String(body.kind || '');
-      if (['birthday', 'toppers', 'notice', 'admission', 'testimonial'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
+      if (['birthday', 'toppers', 'notice', 'admission', 'testimonial', 'reel_birthday', 'reel_toppers', 'reel_admission'].indexOf(kind) === -1) return res.status(400).json({ ok: false, error: 'Unknown poster type.' });
       let note, className;
+      let reel = null;                              // 🎬 Ready reels: the uploaded video
+      if (kind.startsWith('reel_')) {
+        const vp = String(body.video || '').startsWith(publicUrl('')) ? String(body.video).slice(publicUrl('').length) : '';
+        if (!vp || !vp.startsWith(sid + '/') || !/^[a-zA-Z0-9_-]+\/\d{4}-\d{2}\/clip-[a-zA-Z0-9-]+\.mp4$/.test(vp)) return res.status(400).json({ ok: false, error: 'That reel is not from this school.' });
+        const h = await fetch(publicUrl(vp), { method: 'HEAD' }).catch(() => null);
+        if (!h || !h.ok) return res.status(400).json({ ok: false, error: 'The reel did not finish uploading. Please try again.' });
+        const size = Number(h.headers.get('content-length') || 0);
+        if (size > MAX_REEL_BYTES) return res.status(400).json({ ok: false, error: 'That reel is too big.' });
+        const secs = Number(body.video_seconds);
+        if (!(secs > 0 && secs <= 61)) return res.status(400).json({ ok: false, error: 'A reel can be at most 60 seconds.' });
+        reel = { url: publicUrl(vp), secs: Math.round(secs * 10) / 10 };
+      }
+      if (kind === 'reel_birthday') { note = 'reel:birthday:' + weekKey(); className = 'Birthday Wishes'; }
+      else if (kind === 'reel_admission') { note = 'reel:admission:' + weekKey(); className = 'Admissions'; }
+      else if (kind === 'reel_toppers') {
+        const ex = ((await sb('GET', 'exams?id=eq.' + enc(body.exam_id) + '&school_id=eq.' + enc(sid) + '&select=id&limit=1')) || [])[0];
+        if (!ex) return res.status(400).json({ ok: false, error: 'Exam not found.' });
+        note = 'reel:toppers:' + ex.id; className = 'Toppers';
+      } else
       if (kind === 'birthday') {
         if (!isDate(body.date)) return res.status(400).json({ ok: false, error: 'Invalid date.' });
         const part = Math.min(9, Math.max(1, parseInt(body.part, 10) || 1));
@@ -475,10 +542,11 @@ module.exports = async (req, res) => {
       const tags = str(body.hashtags, 400).split(/\s+/).filter(Boolean).map(t => t.startsWith('#') ? t : '#' + t).slice(0, 10).join(' ');
       const row = {
         school_id: sid, class_name: className, note, photos: [publicUrl(path)],
-        title: str(body.title, 80) || (kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : kind === 'admission' ? 'Admissions open' : kind === 'testimonial' ? 'What parents say' : 'Our toppers'),
+        title: str(body.title, 80) || (reel ? 'Reel' : kind === 'birthday' ? 'Birthday wishes' : kind === 'notice' ? 'Notice' : kind === 'admission' ? 'Admissions open' : kind === 'testimonial' ? 'What parents say' : 'Our toppers'),
         caption_en: str(body.caption_en, 1500), caption_ta: str(body.caption_ta, 2000), hashtags: tags,
         status: 'approved', created_by: by, checked_by: by, approved_by: by, approved_at: now
       };
+      if (reel) { row.own_video = reel.url; row.video_seconds = reel.secs; }
       const saved = ((await sb('POST', 'social_posts', row)) || [])[0];
       return res.status(200).json({ ok: true, row: saved });
     }

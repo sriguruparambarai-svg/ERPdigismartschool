@@ -14,6 +14,8 @@
 //   The principal can change the words, then Approve → posts by itself the evening before, at the usual time.
 // Step D — 🎓 Admission campaign: in the school's admission season, 2 posters a week (made every Monday, or now),
 //   each about one strength the school ticked, with a QR code to the enquiry form. Approve → Tuesday and Saturday.
+// Step E — 🎬 Ready reels (Dec 2026): the week's birthday posters, the exam's toppers posters and the School Website's
+//   facility photos, each made into a short Reel by itself when this tab opens (SD.highlights). Watch, approve → posts by itself.
 //
 // Used by pages/social-posts.html:
 //   SPo.init({ logoUrl, school })   after the page's "info" call
@@ -757,12 +759,227 @@
     else toast(last ? (list.length > 1 ? '✓ All approved. One class posts by itself each day.' : '✓ Approved. It will post by itself ' + niceWhen(last) + '.') : '✓ Added to "Ready to Post".');
   }
 
+  // ════════ 🎬 Ready reels (Dec 2026) ════════
+  // Three short Reels made from what is already here — the week's birthday posters, the chosen exam's toppers posters,
+  // and the School Website's facility photos — by SD.highlights on this phone / computer (no AI cost).
+  // They are made by themselves when this tab opens (one after another); the principal watches and approves,
+  // then each posts by itself: birthday and toppers at the next usual posting time, admission on Thursday.
+  const rl = { d: null, made: {}, err: {}, busy: '', prog: '', seq: 0, tried: {} };
+  const RL = {
+    birthday: { icon: '🎂', name: 'Birthday stars of the week', music: 'happy-morning' },
+    toppers: { icon: '🏆', name: 'Toppers reel', music: 'proud-moments' },
+    admission: { icon: '🎓', name: 'Admissions reel', music: 'proud-moments' }
+  };
+  function reelsHtml() {
+    return '<div class="card" style="margin-bottom:16px">'
+      + '<div class="card-title">🎬 Ready reels</div>'
+      + '<div class="help" style="margin-top:6px">Short Reels made by themselves from your posters and website photos. Watch each one, then approve — it posts by itself. '
+      + 'A reel takes about half a minute to make — please keep this page open meanwhile.</div>'
+      + '<div id="spo-rl-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:12px"></div></div>';
+  }
+  function exName() { const e = (tp.exams || []).find(x => x.id === tp.examId); return e ? e.name : ''; }
+  function rlParts(kind) {                         // what goes into the reel (and a key that changes when it changes)
+    if (kind === 'birthday') { const l = tiles().slice(0, 10); return { n: l.length, key: (rl.d && rl.d.week) + '|' + l.map(t => t.key + ':' + t.kids.map(k => k.id || k.name).join(',')).join(';') }; }
+    if (kind === 'toppers') {
+      const cls = tp.data ? tp.data.classes.filter(cl => pickedKids(cl).length).slice(0, 10) : [];
+      return { n: cls.length, key: tp.examId + '|' + showPct() + '|' + cls.map(cl => cl.class + ':' + pickedKids(cl).map(k => k.id).join(',')).join(';') };
+    }
+    const sc = (rl.d && rl.d.scenes) || [];
+    return { n: sc.length, key: (rl.d && rl.d.week) + '|' + sc.map(s => s.url + '#' + s.line).join(';') };
+  }
+  function rlWhy(kind) {                            // why a reel cannot be made yet ('' = it can)
+    if (!window.SD || !SD.highlights) return 'The reel maker did not load. Please reload the page.';
+    const n = rlParts(kind).n;
+    if (kind === 'birthday' && !n) return 'No birthdays in the next 7 days.';
+    if (kind === 'toppers' && !tp.examId) return 'No exam results are published to parents yet.';
+    if (kind === 'toppers' && !n) return 'No toppers to show for this exam.';
+    if (kind === 'admission' && n < 2) return 'Add at least 2 facility photos in 🌐 School Website (Grow) — they become this reel.';
+    return '';
+  }
+  async function rlScenes(kind) {
+    await fontsReady();
+    const out = [];
+    if (kind === 'birthday') {
+      for (const t of tiles().slice(0, 10)) {
+        const c = document.createElement('canvas'); await drawBirthday(c, t.date, t.kids, t.part, t.parts);
+        out.push({ kind: 'photo', src: toJpeg(c), line: 'Happy Birthday! 🎂 ' + dayLabel(t.date) });
+      }
+    } else if (kind === 'toppers') {
+      for (const cl of tp.data.classes) {
+        const kids = pickedKids(cl); if (!kids.length) continue;
+        const c = document.createElement('canvas'); await drawToppers(c, exName(), cl.class, kids, showPct());
+        out.push({ kind: 'photo', src: toJpeg(c), line: cl.class + ' toppers 🏆' });
+        if (out.length >= 10) break;
+      }
+    } else {
+      (rl.d.scenes || []).forEach(s => out.push({ kind: 'photo', src: s.url, line: s.line }));
+    }
+    return out;
+  }
+  // The cover picture saved with the post (the list and Facebook show it before the reel plays)
+  async function rlCover(src) {
+    const img = await loadImg(src);
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1350;
+    const x = c.getContext('2d'), s = Math.max(1080 / img.width, 1350 / img.height);
+    x.fillStyle = SANDAL; x.fillRect(0, 0, 1080, 1350);
+    x.drawImage(img, (1080 - img.width * s) / 2, (1350 - img.height * s) / 2, img.width * s, img.height * s);
+    return toJpeg(c);
+  }
+  function rlWhen(kind) {
+    if (!canSchedule()) return null;
+    const hm = (SP.postTime() || '19:00').split(':').map(Number);
+    const c = new Date(); c.setHours(hm[0], hm[1], 0, 0);
+    if (kind === 'admission') { while (c.getDay() !== 4) c.setDate(c.getDate() + 1); }       // Thursday, between the Tue / Sat posters
+    while (c.getTime() < Date.now() + 20 * 60000) c.setDate(c.getDate() + (kind === 'admission' ? 7 : 1));
+    return c;
+  }
+  function rlCaptions(kind) {
+    const school = (cfg.school && cfg.school.name) || 'our school';
+    const tag = '#' + String(school).replace(/[^A-Za-z0-9]/g, ''), tg = tag.length > 1 ? ' ' + tag : '';
+    if (kind === 'birthday') {
+      const names = [];
+      tiles().forEach(t => t.kids.forEach(k => names.push(firstName(k.name) + ' (' + classLine(k) + ')')));
+      return { title: '🎬 Birthday stars of the week',
+        caption_en: '🎂 Happy Birthday to our stars of the week! ' + names.join(', ') + ' — wishing you a year full of joy, learning and success. — Everyone at ' + school,
+        caption_ta: '🎂 இந்த வாரம் பிறந்தநாள் கொண்டாடும் எங்கள் செல்லக் குழந்தைகளுக்கு இனிய பிறந்தநாள் வாழ்த்துகள்!',
+        hashtags: '#HappyBirthday #BirthdayWishes' + tg };
+    }
+    if (kind === 'toppers') {
+      const lines = tp.data.classes.filter(cl => pickedKids(cl).length).slice(0, 10)
+        .map(cl => cl.class + ': ' + pickedKids(cl).map(k => ['', '🥇', '🥈', '🥉'][k.rank] + ' ' + k.name).join(', '));
+      return { title: '🎬 Toppers · ' + exName(),
+        caption_en: '🏆 Congratulations to our toppers in the ' + exName() + '!\n' + lines.join('\n') + '\nProud of you — keep shining! — ' + school,
+        caption_ta: '🏆 ' + exName() + ' தேர்வில் சிறப்பிடம் பெற்ற எங்கள் மாணவர்களுக்கு இனிய வாழ்த்துகள்!',
+        hashtags: '#Toppers #ProudMoment #Congratulations' + tg };
+    }
+    const a = rl.d.adm || {};
+    return { title: '🎬 Admissions open ' + (a.year || ''),
+      caption_en: '🎓 Admissions open for ' + (a.year || 'the new year') + ' at ' + school + '! Take a look around our school.'
+        + (a.classes ? '\n🎒 ' + a.classes : '') + '\n📝 Enquire: ' + rl.d.enquiry_url,
+      caption_ta: '🎓 ' + (a.year || '') + ' கல்வியாண்டுக்கான சேர்க்கை தொடங்கியது! எங்கள் பள்ளியைப் பாருங்கள் — இன்றே விசாரியுங்கள்.',
+      hashtags: '#AdmissionsOpen #SchoolAdmissions' + tg };
+  }
+  function rlState(p) {
+    if (!p) return '';
+    if (p.status === 'posted') return '<span style="color:#1E7B34;font-weight:700">✓ Posted</span>';
+    if (p.scheduled_at) return '<span style="color:#8B5E00;font-weight:700">🕒 Will post ' + esc(niceWhen(new Date(p.scheduled_at))) + '</span>';
+    return '<span style="color:#1E7B34;font-weight:700">✓ In Ready to Post</span>';
+  }
+  function rlRender() {
+    const box = $('spo-rl-list'); if (!box || !rl.d) return;
+    box.innerHTML = ['birthday', 'toppers', 'admission'].map(kind => {
+      const R = RL[kind], saved = rl.d.saved && rl.d.saved[kind], m = rl.made[kind];
+      if (m && m.key !== rlParts(kind).key) { URL.revokeObjectURL(m.url); delete rl.made[kind]; }
+      const made = rl.made[kind], why = rlWhy(kind), at = rlWhen(kind);
+      let body;
+      if (saved) {
+        body = (saved.own_video ? '<video class="vid" style="max-height:300px" controls playsinline preload="none" poster="' + esc((saved.photos || [])[0] || '') + '" src="' + esc(saved.own_video) + '"></video>' : '')
+          + '<div class="help" style="margin-top:6px">' + (kind === 'toppers' ? 'Made for this exam.' : 'Made for this week.') + '</div>';
+      } else if (rl.busy === kind) {
+        body = '<div class="help" id="spo-rl-p-' + kind + '" style="padding:24px 0">' + esc(rl.prog || 'Working…') + '</div>';
+      } else if (made) {
+        body = '<video class="vid" style="max-height:300px" controls playsinline src="' + made.url + '"></video>'
+          + '<div class="help" style="margin-top:4px">' + Math.round(made.seconds) + ' seconds · ' + made.n + ' scenes</div>'
+          + '<div class="actions" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">'
+          + '<button class="btn btn-primary btn-sm" data-rl="go" data-k="' + kind + '">' + (at ? '✅ Approve — posts ' + esc(niceWhen(at)) : '✅ Add to Ready to Post') + '</button>'
+          + '<button class="btn btn-secondary btn-sm" data-rl="make" data-k="' + kind + '">🔄 Make again</button></div>';
+      } else if (why) {
+        body = '<div class="help" style="padding:10px 0">' + esc(why) + '</div>';
+      } else {
+        body = (rl.err[kind] ? '<div class="help" style="color:#B3261E;margin-bottom:6px">⚠️ ' + esc(rl.err[kind]) + '</div>' : '')
+          + '<div class="help" style="margin-bottom:8px">' + rlParts(kind).n + ' scene' + (rlParts(kind).n === 1 ? '' : 's') + ' ready'
+          + (kind === 'admission' && rl.d.adm && !rl.d.adm.in_season ? ' (your admission season has not started — make it when you want)' : '') + '.</div>'
+          + '<button class="btn btn-gold btn-sm" data-rl="make" data-k="' + kind + '"' + (rl.busy ? ' disabled' : '') + '>🎬 Make the reel</button>';
+      }
+      return '<div style="border:1px solid var(--border);border-radius:12px;padding:10px;background:#FDF8F0">'
+        + '<div style="display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-bottom:8px"><b>' + R.icon + ' ' + esc(R.name)
+        + (kind === 'toppers' && exName() ? ' · ' + esc(exName()) : '') + '</b>' + rlState(saved) + '</div>' + body + '</div>';
+    }).join('');
+  }
+  async function rlLoad() {
+    const seq = ++rl.seq;
+    if (!$('spo-rl-list')) return;
+    try { const d = await call('reels', { exam_id: tp.examId || '' }); if (seq !== rl.seq) return; rl.d = d; }
+    catch (e) { $('spo-rl-list').innerHTML = '<div class="help">⚠️ ' + esc(e.message) + '</div>'; return; }
+    rlRender();
+    rlAuto();
+  }
+  // Make, one after another, every reel that is due and not made yet (once per visit — "Make again" is by hand)
+  function rlAuto() {
+    if (rl.busy || !rl.d) return;
+    for (const kind of ['birthday', 'toppers', 'admission']) {
+      if (rl.d.saved[kind] || rl.made[kind] || rlWhy(kind)) continue;
+      if (kind === 'admission' && !(rl.d.adm && rl.d.adm.in_season)) continue;
+      const key = rlParts(kind).key;
+      if (rl.tried[kind] === key) continue;
+      rl.tried[kind] = key;
+      rlMake(kind);
+      return;
+    }
+  }
+  async function rlMake(kind) {
+    if (rl.busy) return;
+    const why = rlWhy(kind); if (why) { toast('⚠️ ' + why, 'error'); return; }
+    if (rl.made[kind]) { URL.revokeObjectURL(rl.made[kind].url); delete rl.made[kind]; }
+    rl.busy = kind; rl.prog = 'Getting the pictures ready…'; delete rl.err[kind]; rlRender();
+    try {
+      const parts = rlParts(kind), scenes = await rlScenes(kind);
+      if (!scenes.length) throw new Error('Nothing to put in this reel yet.');
+      const a = rl.d.adm || {};
+      const res = await SD.highlights(scenes, {
+        title: kind === 'birthday' ? 'Birthday Stars of the Week' : kind === 'toppers' ? 'Our Toppers' + (exName() ? ' · ' + exName() : '') : 'Admissions Open ' + (a.year || ''),
+        dateText: kind === 'admission' ? (a.classes || '') : new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+        end: kind === 'admission' || (kind === 'toppers' && a.in_season) ? 'admission' : 'name',
+        music: '../assets/music/' + RL[kind].music + '.mp3', clipSound: false,
+        onProgress: (pc, msg) => { rl.prog = msg; const e = $('spo-rl-p-' + kind); if (e) e.textContent = msg; }
+      });
+      rl.made[kind] = { key: parts.key, n: scenes.length, blob: res.blob, seconds: res.seconds, url: URL.createObjectURL(res.blob), cover: scenes[0].src };
+    } catch (e) { rl.err[kind] = e.message; }
+    rl.busy = ''; rlRender(); rlAuto();
+  }
+  function rlPut(url, blob, onPct) {
+    if (typeof putFile === 'function') return putFile(url, blob, onPct);
+    return fetch(url, { method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'x-upsert': 'true' }, body: blob })
+      .then(r => { if (!r.ok) throw new Error('Could not upload the reel (' + r.status + ').'); });
+  }
+  async function rlApprove(kind) {
+    const m = rl.made[kind]; if (!m || rl.busy) return;
+    rl.busy = kind; rl.prog = 'Uploading the reel… 0%'; rlRender();
+    const prog = msg => { rl.prog = msg; const e = $('spo-rl-p-' + kind); if (e) e.textContent = msg; };
+    try {
+      const u = await call('reel_url');
+      await rlPut(u.upload_url, m.blob, pc => prog('Uploading the reel… ' + pc + '%'));
+      prog('Saving…');
+      let cover; try { cover = await rlCover(m.cover); } catch (e) { throw new Error('Could not make the cover picture. Press 🔄 Make again.'); }
+      const d = await call('post', Object.assign({ kind: 'reel_' + kind, video: u.public_url, video_seconds: m.seconds, data_url: cover, exam_id: tp.examId || '' }, rlCaptions(kind)));
+      const at = rlWhen(kind);
+      let when = null;
+      if (d.row && at && canSchedule() && !d.row.scheduled_at && d.row.status === 'approved') {
+        try { await SP.schedule(d.row.id, at, null, d.row.own_video); when = at; }
+        catch (e) { throw new Error('Saved in Ready to Post, but it could not be scheduled: ' + e.message); }
+      }
+      URL.revokeObjectURL(m.url); delete rl.made[kind];
+      toast(when ? '✓ Approved. It will post by itself ' + niceWhen(when) + '.' : '✓ Added to "Ready to Post".');
+    } catch (e) { toast('⚠️ ' + e.message, 'error'); }
+    rl.busy = '';
+    if (typeof loadPosts === 'function') await loadPosts();
+    await rlLoad();
+  }
+  function wireReels() {
+    $('spo-rl-list').onclick = e => {
+      const b = e.target.closest('button[data-rl]'); if (!b) return;
+      if (b.dataset.rl === 'make') return rlMake(b.dataset.k);
+      if (b.dataset.rl === 'go') return rlApprove(b.dataset.k);
+    };
+  }
+
   // ════════ The Birthdays section ════════
   function build() {
     const box = $('tab-sposters'); if (!box || built) return;
     built = true;
     box.innerHTML =
-      '<div class="card" style="margin-bottom:16px">'
+      reelsHtml()
+      + '<div class="card" style="margin-bottom:16px">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
       +   '<div class="card-title">🎂 Birthday posters — next 7 days</div>'
       +   '<button class="btn btn-primary btn-sm hidden" id="spo-bd-all">✅ Approve all</button></div>'
@@ -783,9 +1000,10 @@
       + admHtml();
     wireNotices();
     wireAdmission();
+    wireReels();
     $('spo-tp-pct').checked = showPct();
     $('spo-tp-pct').onchange = async e => { try { localStorage.setItem('spo_pct', e.target.checked ? '1' : '0'); } catch (er) {} if (tp.data) for (const cl of tp.data.classes) await drawClass(cl); };
-    $('spo-tp-exam').onchange = e => { tp.examId = e.target.value; loadToppers(); };
+    $('spo-tp-exam').onchange = e => { tp.examId = e.target.value; loadToppers().then(() => rlLoad()); };
     $('spo-tp-all').onclick = () => {
       const list = tp.data.classes.filter(cl => !cl.posts.length && pickedKids(cl).length), times = toppersTimes();
       if (canSchedule() && !window.confirm('Approve the toppers posters for ' + list.length + ' classes? One class posts by itself each day:\n\n'
@@ -798,6 +1016,7 @@
       const [cls, id] = t.dataset.tp.split('|'), k = tp.examId + ':' + cls + ':' + id;
       if (t.checked) delete tp.off[k]; else tp.off[k] = true;
       const cl = tp.data.classes.find(x => x.class === cls); await drawClass(cl);
+      if (rl.d) rlRender();                      // the toppers reel follows the ticks (made again by hand)
       const b = document.querySelector('button[data-tpgo="' + CSS.escape(cls) + '"]'); if (b) b.disabled = !pickedKids(cl).length;
     };
     $('spo-bd-all').onclick = () => approveAll();
@@ -915,6 +1134,6 @@
     drawBirthday,
     init(o) { cfg = Object.assign(cfg, o || {}); cfg.school = Object.assign({ name: '', phone: '' }, (o && o.school) || {}); logoImg = null; },
     drawToppers, drawNotice, drawAdmission,
-    async open() { if (!built) build(); await load(); loadExams(); }
+    async open() { if (!built) build(); await load(); await loadExams(); await rlLoad(); }
   };
 })();

@@ -1564,10 +1564,11 @@ window.SP = {
   niceWhen: d => niceWhen(d),
   posts: () => posts,
   // photo = the poster's picture: a Story copy goes out with it (a Story that cannot be made never stops the post)
-  schedule: async (id, at, photo) => {
+  // video (Dec 2026, 🎬 Ready reels) = the post's own Reel: posted as a Facebook video + Instagram Reel, no Story
+  schedule: async (id, at, photo, video) => {
     let st = {};
-    if (photo) { try { st = { to_story: true, story_url: (await call('photo', { data_url: await storyCopy(photo) })).url }; } catch (e) { st = {}; } }
-    return metaCall('schedule', Object.assign({ id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig }, st));
+    if (photo && !video) { try { st = { to_story: true, story_url: (await call('photo', { data_url: await storyCopy(photo) })).url }; } catch (e) { st = {}; } }
+    return metaCall('schedule', Object.assign({ id, at: at.toISOString(), to_fb: true, to_ig: !!meta.has_ig }, video ? { video_url: video } : {}, st));
   }
 };
 
