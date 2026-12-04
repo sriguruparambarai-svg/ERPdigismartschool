@@ -15,6 +15,7 @@
 <script src="../js/school-posters.js"></script>
 <script src="../js/highlights-reel.js"></script>
 <script src="../js/trim-bar.js"></script>
+<script src="../js/testimonial-reel.js"></script>
 <style>
 .btn-wa{background:#1E8E3E;color:#fff;border:0}.btn-wa:hover{background:#17752F}
 .style-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px;padding:10px;background:#FDF8F0;border:1px solid var(--border);border-radius:10px}
@@ -148,6 +149,7 @@ textarea.form-control{font-family:inherit}
               <label class="chip on" id="nm-photos"><input type="radio" name="n-mode" value="photos" checked onchange="setNewMode('photos')">📷 Photos</label>
               <label class="chip" id="nm-video"><input type="radio" name="n-mode" value="video" onchange="setNewMode('video')">🎥 Video</label>
               <label class="chip full-only" id="nm-hl"><input type="radio" name="n-mode" value="hl" onchange="setNewMode('hl')">🎬 Highlights reel</label>
+              <label class="chip full-only" id="nm-tr"><input type="radio" name="n-mode" value="tr" onchange="setNewMode('tr')">🗣 Parent's video</label>
             </div>
             <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px">
               <div>
@@ -179,6 +181,8 @@ textarea.form-control{font-family:inherit}
 
             <!-- 🎬 Highlights reel (Dec 2026) — built by js/highlights-reel.js -->
             <div id="n-hl-row" class="hidden" style="margin-top:12px"></div>
+            <!-- 🗣 Parent's video (Dec 2026) — built by js/testimonial-reel.js -->
+            <div id="n-tr-row" class="hidden" style="margin-top:12px"></div>
 
             <div id="np-box" class="warnbox"></div>
 
@@ -452,6 +456,7 @@ document.addEventListener('change', (e) => {
 function setNewMode(m) {
   if (clipBusy) { showToast('⚠️ Please wait — the video is still being prepared.', 'error'); m = 'video'; }
   if (window.HL && HL.isBusy()) { showToast('⚠️ Please wait — still working on the reel.', 'error'); m = 'hl'; }
+  if (window.TR && TR.isBusy()) { showToast('⚠️ Please wait — still working on the reel.', 'error'); m = 'tr'; }
   mode = m;
   document.getElementById('nm-photos').classList.toggle('on', m === 'photos');
   document.getElementById('nm-video').classList.toggle('on', m === 'video');
@@ -461,6 +466,9 @@ function setNewMode(m) {
   document.getElementById('nm-hl').classList.toggle('on', m === 'hl');
   document.getElementById('n-hl-row').classList.toggle('hidden', m !== 'hl');
   if (m === 'hl' && window.HL) HL.open();
+  document.getElementById('nm-tr').classList.toggle('on', m === 'tr');
+  document.getElementById('n-tr-row').classList.toggle('hidden', m !== 'tr');
+  if (m === 'tr' && window.TR) TR.open();
   const t = photoTexts || {};
   const full = level === 'full';
   document.getElementById('n-title').textContent = m === 'video' ? (full ? 'Make a post from a class video' : 'Send a class video to the principal') : t.title;
@@ -472,6 +480,11 @@ function setNewMode(m) {
   if (m === 'hl') {
     document.getElementById('n-title').textContent = 'Make a highlights reel from an event';
     document.getElementById('n-help').textContent = 'Mix short video clips and photos from one event (sports day, annual day, a festival) into one Reel with words on each scene. Make the reel and watch it — then the AI writes the post, and you check it before anything goes out.';
+    document.getElementById('n-go').textContent = '✨ Make the post';
+  }
+  if (m === 'tr') {
+    document.getElementById('n-title').textContent = 'Post a parent\'s video';
+    document.getElementById('n-help').textContent = 'A parent speaking about the school is the strongest post for admissions. Choose the video and the best part, add the parent\'s name — the reel gets their name card, the school logo and an end screen. Then the AI writes the post, and you check it before anything goes out.';
     document.getElementById('n-go').textContent = '✨ Make the post';
   }
   renderNoPhotoBox();
@@ -576,7 +589,7 @@ function putFile(url, blob, onPct) {
   });
 }
 async function makeVideoPost() {
-  const cls = document.getElementById('n-class').value;
+  const cls = (window.TR && TR.active()) ? 'Testimonials' : document.getElementById('n-class').value;   // 🗣 parent videos stay out of the website gallery
   const note = document.getElementById('n-note').value.trim();
   if (clipBusy) { showToast('⚠️ Please wait — the video is still being prepared.', 'error'); return; }
   if (!clipOut) { showToast('⚠️ Please add a video.', 'error'); return; }
@@ -669,6 +682,7 @@ function renderNoPhotoBox() {
 async function makePost() {
   if (mode === 'video') return makeVideoPost();
   if (mode === 'hl') return HL.makePost();
+  if (mode === 'tr') return TR.makePost();
   const cls = document.getElementById('n-class').value;
   const note = document.getElementById('n-note').value.trim();
   if (!picked.length) { showToast('⚠️ Please add at least one photo.', 'error'); return; }

@@ -681,8 +681,9 @@
 
   // ── 6. Highlights Reel (Dec 2026): several video clips + photos in one Reel, words on each scene, chosen end screen ──
   //   SD.highlights(items, opts) → { blob, seconds, sound }
-  //     items: [{ kind:'photo', src, line } | { kind:'clip', file, start, end, line }]   (in the order shown)
-  //     opts:  { title, dateText, end:'admission'|'thanks'|'festival'|'name', festival, music, clipSound, onProgress }
+  //     items: [{ kind:'photo', src, line } | { kind:'clip', file, start, end, line, card?:{name,sub}, quote? }]   (in the order shown)
+  //     opts:  { title, dateText, end:'admission'|'thanks'|'festival'|'name', festival, music, clipSound, duck?, onProgress }
+  //     card / quote (🗣 Parent's video): a name card at the bottom instead of the words ribbon, the best line in quotes at the top
   //   SD.probeVideo(file) → { duration, width, height, thumb }   (a picture from the video, for the list and the AI)
   //   Clips play once, hidden, at normal speed — so a reel with 30 seconds of video takes a little over 30 seconds.
   const HL_INTRO = 2.4, HL_PHOTO = 2.8, HL_OUTRO = 3.0, HL_FADE = 0.35, HL_MAX = 60;
@@ -729,7 +730,31 @@
     hlTop(x, logo);
     hlRibbon(x, text, t);
   }
-  function hlClip(x, v, t, logo, text) {
+  // 🗣 Parent's video (Dec 2026): the parent's name card, slid in at the bottom
+  function hlCard(x, t, card) {
+    const k = ease((t - 0.3) / 0.5);
+    if (k <= 0) return;
+    x.save(); x.globalAlpha = k; x.translate((1 - k) * -80, 0);
+    const by = RH * 0.8, w = RW - 96;
+    x.fillStyle = 'rgba(62,13,13,.92)'; rr(x, 36, by, w, 124, 18); x.fill();
+    x.fillStyle = GOLD; x.fillRect(36, by, 10, 124);
+    drawFitted(x, card.name || '', 70, by + 46, w - 60, 38, '700', '#fff', 'left', 20);
+    drawFitted(x, card.sub || '', 70, by + 92, w - 60, 26, '500', SANDAL, 'left', 16);
+    x.restore();
+  }
+  // …and the parent's best line in quotes near the top
+  function hlQuote(x, t, quote) {
+    const k = ease((t - 0.6) / 0.6);
+    if (k <= 0) return;
+    x.save(); x.globalAlpha = k;
+    const by = 150, lines = wrap2(x, '“' + quote + '”', RW - 140, 32, '600');
+    const h = lines.length > 1 ? 120 : 84;
+    x.fillStyle = 'rgba(255,251,243,.94)'; rr(x, 36, by, RW - 72, h, 18); x.fill();
+    x.fillStyle = GOLD; x.fillRect(36, by + h - 6, RW - 72, 6);
+    lines.forEach((l, i) => drawFitted(x, l, RW / 2, by + (lines.length > 1 ? 40 + i * 42 : h / 2), RW - 140, 32, '600', MAROON_DARK, 'center', 18));
+    x.restore();
+  }
+  function hlClip(x, v, t, logo, text, card, quote) {
     const vw = v.videoWidth, vh = v.videoHeight;
     if (vh / vw >= 1.3) {                                   // a phone held upright: fill the whole screen
       const s = Math.max(RW / vw, RH / vh), w = vw * s, h = vh * s;
@@ -745,7 +770,8 @@
       x.save(); rr(x, X, Y, w, h, 12); x.clip(); x.drawImage(v, X, Y, w, h); x.restore();
     }
     hlTop(x, logo);
-    hlRibbon(x, text, t);
+    if (quote) hlQuote(x, t, quote);
+    if (card) hlCard(x, t, card); else hlRibbon(x, text, t);
   }
   function hlOutro(x, t, logo, end, festival) {
     const g = x.createLinearGradient(0, 0, 0, RH);
@@ -895,7 +921,7 @@
             if (lt < -0.08) return;
             const t = Math.max(0, lt);
             if (lastT >= 0 && t - lastT < 1 / FPS - 0.004) return;
-            x.save(); hlClip(x, v, t, logo, it.line); x.restore();
+            x.save(); hlClip(x, v, t, logo, it.line, it.card, it.quote); x.restore();
             fadeFromPrev(t);
             if (venc.encodeQueueSize < 40 && put(cursor + t)) count++;    // a slow phone drops a picture rather than falling behind
             lastT = t; lastMove = Date.now();
@@ -957,7 +983,8 @@
         const pts = [[0, 0], [0.4, 0.9]];
         for (const c of voiced) {
           const len = c.it.end - c.it.start;
-          pts.push([c.at - 0.3, 0.9], [c.at, 0.2], [c.at + len, 0.2], [c.at + len + 0.3, 0.9]);
+          const duck = opts.duck != null ? opts.duck : 0.2;       // music level under the voices (softer for a parent's video)
+          pts.push([c.at - 0.3, 0.9], [c.at, duck], [c.at + len, duck], [c.at + len + 0.3, 0.9]);
         }
         pts.push([cursor - 1.8, 0.9], [cursor, 0]);
         pts.sort((a, b) => a[0] - b[0]);
