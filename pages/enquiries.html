@@ -883,6 +883,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   fillSelect('up-source', SOURCES);
   document.getElementById('up-source').value = 'meta_ad';
   await loadAll();
+  if (location.hash === '#upload') switchTab('upload');   // Dec 2026: from Grow → 📣 Paid ads (lead-form download)
 });
 </script>
 </body>

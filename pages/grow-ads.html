@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paid ads — DigiSmart Grow</title>
+<link rel="stylesheet" href="../css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+.box{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+.box h3{margin:0 0 6px;font-size:15px;color:var(--maroon)}
+.help{font-size:12.5px;color:#6E625A;line-height:1.55}
+.nums{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:10px}
+.num{background:#FBF6EE;border-radius:12px;padding:10px 12px}
+.num b{display:block;font-size:20px;color:var(--maroon)}.num small{font-size:12px;color:#8A7F76}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-top:10px}
+.pick{border:2px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;background:#fff}
+.pick:hover{border-color:var(--gold)}.pick.on{border-color:var(--maroon);box-shadow:0 0 0 3px #F3E2DA}
+.pick .cv{aspect-ratio:4/5;background:#EFE7DC center/cover;position:relative}
+.pick .cv span{position:absolute;top:6px;left:6px;background:rgba(62,13,13,.85);color:#fff;font-size:11px;border-radius:6px;padding:1px 6px}
+.pick .tx{padding:8px 10px;font-size:12px}.pick .tx b{display:block;color:var(--maroon);font-size:13px;margin-bottom:2px}
+.set{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}
+.set label{font-size:12px;font-weight:600;color:#5C534B}
+.steps{background:#FFFBF1;border:1px dashed var(--gold);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.75;margin-top:12px}
+.steps ol{margin:0;padding-left:20px}.steps code{background:#fff;border:1px solid var(--border);border-radius:6px;padding:1px 6px;font-size:12px;word-break:break-all}
+table.bt{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+table.bt th{text-align:left;font-size:12px;color:#8A7F76;font-weight:600;border-bottom:1px solid var(--border);padding:6px}
+table.bt td{border-bottom:1px solid #F1EBE3;padding:7px 6px;vertical-align:middle}
+table.bt input{width:90px;padding:4px 6px}
+.tag{display:inline-block;font-size:11px;border-radius:8px;padding:1px 7px;background:#E7F3EA;color:#1E7B34;font-weight:600}
+@media(max-width:900px){.nums{grid-template-columns:repeat(3,1fr)}.set{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<div class="erp-layout">
+  <nav class="sidebar" id="sidebar"></nav>
+  <div class="main-content">
+    <div class="topbar">
+      <div class="topbar-left"><div class="page-title">📣 Paid ads</div></div>
+      <div class="topbar-right"><div style="font-size:12px;color:#9B928A" id="today-date"></div></div>
+    </div>
+    <div class="page-body" id="body"><div class="box"><div class="help">Loading…</div></div></div>
+  </div>
+</div>
+<script src="../js/config.js"></script>
+<script src="../js/sidebar.js"></script>
+<script>
+// 📣 Paid ads, Stage 1 (Dec 2026) — api/grow-ads.js. The school boosts in Meta's own screen and pays Meta directly;
+// this page picks the post, prepares the settings, and shows what the money brought (enquiries → admissions).
+let D = null, pick = '', busy = false;
+function token() { return sessionStorage.getItem('digismart_session_token') || ''; }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+async function api(action, extra) {
+  const r = await fetch('/api/grow-ads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, token: token() }, extra || {})) });
+  if (r.status === 401) { location.href = '../grow.html'; throw new Error('Please sign in again.'); }
+  const d = await r.json().catch(() => ({}));
+  if (!d.ok) throw new Error(d.error || 'Something went wrong.');
+  return d;
+}
+const rs = n => '₹' + Number(n || 0).toLocaleString('en-IN');
+const n0 = n => Number(n || 0).toLocaleString('en-IN');
+const per = (money, count) => count ? rs(Math.round(money / count)) : '—';
+function fmtD(d) { return new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }); }
+async function copy(t, what) { try { await navigator.clipboard.writeText(t); showToast((what || 'Copied') + ' ✓', 'success'); } catch (e) { prompt('Copy this:', t); } }
+
+function render() {
+  const t = D.totals, s = D.settings, p = D.picks.find(x => x.id === pick) || null;
+  const total = s.daily * s.days;
+  document.getElementById('body').innerHTML =
+    // ── What the ads brought ──
+      '<div class="box"><h3>📊 What your ads brought</h3>'
+    + (t.boosts
+      ? '<div class="nums">'
+        + '<div class="num"><b>' + rs(t.spent) + '</b><small>spent on ' + t.boosts + ' boost' + (t.boosts > 1 ? 's' : '') + '</small></div>'
+        + '<div class="num"><b>' + n0(t.enquiries) + '</b><small>enquiries from ads</small></div>'
+        + '<div class="num"><b>' + n0(t.visited) + '</b><small>visited the school</small></div>'
+        + '<div class="num"><b>' + n0(t.admitted) + '</b><small>admissions</small></div>'
+        + '<div class="num"><b>' + per(t.spent, t.enquiries) + '</b><small>per enquiry</small></div>'
+        + '<div class="num"><b>' + per(t.spent, t.admitted) + '</b><small>per admission</small></div></div>'
+        + '<div class="help" style="margin-top:8px">Counted from Admission Enquiries marked <b>Facebook / Instagram ad</b> — the enquiry link below marks them by itself. Mark visits and admissions there as usual.</div>'
+      : '<div class="help">No boosts yet. Pick a post below, boost it, then press <b>✅ I boosted it</b> — this box will show the enquiries, visits and admissions your ad money brought, and the cost per admission.</div>')
+    + '</div>'
+    // ── Step 1: the post ──
+    + '<div class="box"><h3>1️⃣ Pick the post to boost</h3>'
+    + (D.picks.length
+      ? '<div class="help">Your posts of the last 3 months that reached the most people. Reels usually do best — Meta shows videos to more people for the same money. Admission reels and parent videos bring the most enquiries.</div>'
+        + '<div class="picks">' + D.picks.map((x, i) => '<div class="pick' + (x.id === pick ? ' on' : '') + '" onclick="choose(\'' + x.id + '\')">'
+          + '<div class="cv" style="background-image:url(\'' + esc(x.cover) + '\')">' + (i === 0 ? '<span>⭐ Best</span>' : '') + (x.video ? '<span style="left:auto;right:6px">🎬 Reel</span>' : '') + '</div>'
+          + '<div class="tx"><b>' + esc(x.title) + '</b>' + (x.reach ? n0(x.reach) + ' people reached' : 'Reach not counted yet') + (x.acts ? ' · ' + n0(x.acts) + ' likes / comments' : '')
+          + '<br>Posted ' + fmtD(x.posted) + (x.boosted ? ' · <span class="tag">boosted before</span>' : '') + '</div></div>').join('') + '</div>'
+      : '<div class="help">No posts on Facebook in the last 3 months yet. Post a reel first (🎬 Highlights reel or 🎉 School posters → Ready reels) — then come back to boost it.</div>')
+    + '</div>'
+    // ── Step 2: settings + steps ──
+    + '<div class="box"><h3>2️⃣ Boost it on Facebook</h3>'
+    + '<div class="help">Our suggestion for a school ad. Change any number — it is remembered for next time. You pay Meta directly from the school\'s own card or UPI.</div>'
+    + '<div class="set">'
+    +   '<label>Per day (₹)<input class="form-control" type="number" id="s-daily" min="50" step="50" value="' + s.daily + '" onchange="saveSet()"></label>'
+    +   '<label>For days<input class="form-control" type="number" id="s-days" min="1" max="60" value="' + s.days + '" onchange="saveSet()"></label>'
+    +   '<label>Around the school (km)<input class="form-control" type="number" id="s-km" min="1" max="80" value="' + s.radius_km + '" onchange="saveSet()"></label>'
+    +   '<label>Parents aged from<input class="form-control" type="number" id="s-a1" min="18" max="65" value="' + s.age_from + '" onchange="saveSet()"></label>'
+    +   '<label>to<input class="form-control" type="number" id="s-a2" min="18" max="65" value="' + s.age_to + '" onchange="saveSet()"></label>'
+    + '</div>'
+    + '<div class="help" style="margin-top:8px">Total: <b>' + rs(total) + '</b> (' + rs(s.daily) + ' × ' + s.days + ' days). Start small — try ' + rs(s.daily) + ' a day for a week, see the enquiries, then boost the posts that work.</div>'
+    + '<div class="steps"><ol>'
+    +   '<li>' + (p ? '<button class="btn btn-primary btn-sm" onclick="window.open(\'' + esc(p.fb_url) + '\',\'_blank\')">📘 Open “' + esc(p.title) + '” on Facebook</button>' : '<b>Pick a post in step 1</b>, then open it on Facebook from here.') + ' Sign in as the school\'s Page.</li>'
+    +   '<li>Press the blue <b>Boost post</b> (or <b>Boost reel</b>) button under it.</li>'
+    +   '<li><b>Goal:</b> choose <i>Get more website visitors</i> (it may be called <i>More website visits</i>). '
+    +     '<b>Website address:</b> paste this enquiry link <button class="btn btn-secondary btn-sm" onclick="copy(D.link,\'Enquiry link copied\')">📋 Copy link</button><br><code>' + esc(D.link) + '</code><br>'
+    +     '<span class="help">Every parent who fills the form from this link is marked <b>Facebook / Instagram ad</b> in Admission Enquiries — that is how this page counts your results.</span></li>'
+    +   '<li><b>Audience:</b> create a new one → <b>Location:</b> ' + esc(D.school.city || 'your town') + ', <b>+' + s.radius_km + ' km</b>, “people who live in this location” · <b>Age:</b> ' + s.age_from + '–' + s.age_to + ' · <b>Gender:</b> all.</li>'
+    +   '<li><b>Budget:</b> ' + rs(s.daily) + ' per day · <b>Duration:</b> ' + s.days + ' days. Tick both Facebook and Instagram. Add the school\'s payment method if Meta asks.</li>'
+    +   '<li>Press <b>Boost</b>. Meta checks the ad — usually within a few hours. Then press the button below so we can count its results.</li>'
+    + '</ol>'
+    + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+    +   '<button class="btn btn-gold btn-sm" onclick="boosted()"' + (p ? '' : ' disabled') + '>✅ I boosted it</button>'
+    +   '<span class="help">' + (p ? 'Saves “' + esc(p.title) + '” — ' + rs(total) + ' from today for ' + s.days + ' days. You can change the money spent later.' : 'Pick a post first.') + '</span></div></div>'
+    + '</div>'
+    // ── Step 3: the boosts ──
+    + '<div class="box"><h3>3️⃣ Your boosts</h3>'
+    + (D.boosts.length
+      ? '<div class="help">After a boost ends, type what Meta actually charged (Meta Business Suite → Ads, or the receipt) so the cost per admission is right. Enquiries are counted from the start of a boost to a week after it ends.</div>'
+        + '<div style="overflow:auto"><table class="bt"><tr><th>Post</th><th>Dates</th><th>Spent (₹)</th><th>Enquiries</th><th>Visited</th><th>Admitted</th><th>Per enquiry</th><th></th></tr>'
+        + D.boosts.map(b => '<tr><td><b>' + esc(b.title) + '</b>' + (b.running ? ' <span class="tag">running</span>' : '') + '</td>'
+          + '<td>' + fmtD(b.start) + ' – ' + fmtD(b.end) + '</td>'
+          + '<td><input class="form-control" type="number" min="0" value="' + b.spent + '" onchange="spent(\'' + b.id + '\',this.value)"></td>'
+          + '<td>' + n0(b.result.enquiries) + '</td><td>' + n0(b.result.visited) + '</td><td>' + n0(b.result.admitted) + '</td>'
+          + '<td>' + per(b.spent, b.result.enquiries) + '</td>'
+          + '<td><button class="btn btn-secondary btn-sm" title="Delete" onclick="del(\'' + b.id + '\')">✕</button></td></tr>').join('')
+        + '</table></div>'
+      : '<div class="help">Your boosts will be listed here.</div>')
+    + '</div>'
+    // ── Lead forms ──
+    + '<div class="box"><h3>📥 Used a Meta lead form instead?</h3>'
+    + '<div class="help">If you ran an ad with Meta\'s own form (“Get more leads”), the parents\' details stay in Meta. Download them and add them to Admission Enquiries in one step:<br>'
+    + '1. Meta Business Suite → <b>All tools → Instant forms</b> → pick your form → <b>Download leads</b> (CSV).<br>'
+    + '2. Press the button and upload that file — they are marked <b>Facebook / Instagram ad</b>, so they count here too.</div>'
+    + '<button class="btn btn-secondary btn-sm" style="margin-top:8px" onclick="location.href=\'enquiries.html#upload\'">📥 Upload the leads file</button></div>';
+}
+
+function choose(id) { pick = id; render(); }
+async function saveSet() {
+  if (busy) return;
+  const v = id => Number(document.getElementById(id).value);
+  busy = true;
+  try { D.settings = (await api('save_settings', { settings: { daily: v('s-daily'), days: v('s-days'), radius_km: v('s-km'), age_from: v('s-a1'), age_to: v('s-a2') } })).settings; }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+  busy = false; render();
+}
+async function boosted() {
+  const p = D.picks.find(x => x.id === pick); if (!p || busy) return;
+  const s = D.settings;
+  busy = true;
+  try {
+    await api('add_boost', { boost: { post_id: p.id, title: p.title, start: D.today, days: s.days, spent: s.daily * s.days } });
+    showToast('✓ Saved. Its enquiries will be counted here.', 'success');
+    pick = ''; await load();
+  } catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+  busy = false;
+}
+async function spent(id, v) {
+  try { await api('edit_boost', { id, boost: { spent: v } }); await load(); showToast('Saved.', 'success'); }
+  catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function del(id) {
+  if (!confirm('Remove this boost from the list? (The ad on Facebook is not affected.)')) return;
+  try { await api('del_boost', { id }); await load(); } catch (e) { showToast('⚠️ ' + e.message, 'error'); }
+}
+async function load() {
+  try { D = await api('get'); if (!pick && D.picks.length && !D.picks[0].boosted) pick = D.picks[0].id; render(); }
+  catch (e) { document.getElementById('body').innerHTML = '<div class="box"><div style="color:#A32D2D">' + esc(e.message) + '</div></div>'; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  renderSidebar('social');
+  document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
+  load();
+});
+</script>
+</body>
+</html>
